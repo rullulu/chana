@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>찬하의 3학년 1학기 영어 숙제 | 발음 듣기 &amp; 플래시카드</title>
+  <meta
+    name="description"
+    content="초등학교 3학년 1학기 영어 핵심 6단원(인사·사물·동작·좋아하는 음식·숫자·색깔)을 원어민 발음 듣기와 그림 이모지 플래시카드로 복습하는 찬하 전용 영어 숙제 웹앱입니다."
+  />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231d9179'/%3E%3Ctext x='50%25' y='56%25' text-anchor='middle' dominant-baseline='middle' font-family='sans-serif' font-size='28' font-weight='700' fill='white'%3ECh%3C/text%3E%3C/svg%3E"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Lexend:wght@500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="site-header">
+      <div class="header-main">
+        <div class="brand-block">
+          <p class="grade-caption">초등학교 3학년 1학기 · 핵심 6단원</p>
+          <h1>찬하의 영어 숙제 노트</h1>
+        </div>
+
+        <div class="header-controls">
+          <div class="mastery-summary" aria-live="polite">
+            <div class="mastery-text">
+              <span>외운 카드</span>
+              <strong id="total-mastered-text">0 / 74</strong>
+            </div>
+            <div class="progress-track" aria-hidden="true">
+              <div class="progress-fill" id="total-progress-fill"></div>
+            </div>
+          </div>
+
+          <div class="speed-control" role="group" aria-label="발음 듣기 속도">
+            <span class="speed-label">발음 속도</span>
+            <div class="speed-buttons">
+              <button type="button" class="speed-btn" id="btn-rate-slow" data-rate="0.75">
+                천천히 0.75x
+              </button>
+              <button type="button" class="speed-btn is-active" id="btn-rate-normal" data-rate="1">
+                보통 1.0x
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="tts-notice" class="tts-notice" hidden role="status">
+        현재 브라우저에서는 음성 합성(TTS)을 지원하지 않아 발음 재생이 제한됩니다.
+      </div>
+    </header>
+
+    <nav class="lesson-nav" id="lesson-nav" aria-label="단원 선택"></nav>
+
+    <main class="study-workspace">
+      <section class="unit-banner" aria-labelledby="unit-title-en">
+        <div class="unit-banner-info">
+          <div class="unit-kicker-row">
+            <span class="unit-number-tag" id="unit-number-tag">Lesson 1</span>
+            <span class="unit-stamp-badge" id="unit-stamp-badge" hidden>숙제 완료 도장</span>
+          </div>
+          <h2 id="unit-title-en" class="unit-title-en">Hello, I'm Chanha!</h2>
+          <p id="unit-subtitle" class="unit-subtitle">인사와 자기소개 · 만나고 헤어질 때 인사하고 내 이름 소개하기</p>
+        </div>
+
+        <div class="unit-banner-progress">
+          <div class="unit-progress-header">
+            <span>이 단원 진행률</span>
+            <strong id="unit-progress-text">0 / 12</strong>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="unit-progress-fill"></div>
+          </div>
+          <button type="button" class="reset-unit-btn" id="btn-reset-unit">
+            단원 기록 초기화
+          </button>
+        </div>
+      </section>
+
+      <div class="mode-tabs" role="tablist" aria-label="학습 모드">
+        <button
+          type="button"
+          class="mode-tab is-active"
+          id="tab-flashcards"
+          role="tab"
+          aria-selected="true"
+          aria-controls="panel-flashcards"
+        >
+          플래시카드
+        </button>
+        <button
+          type="button"
+          class="mode-tab"
+          id="tab-list"
+          role="tab"
+          aria-selected="false"
+          aria-controls="panel-list"
+        >
+          발음·목록 듣기
+        </button>
+        <button
+          type="button"
+          class="mode-tab"
+          id="tab-quiz"
+          role="tab"
+          aria-selected="false"
+          aria-controls="panel-quiz"
+        >
+          숙제 확인
+        </button>
+      </div>
+
+      <!-- 1. 플래시카드 뷰 -->
+      <section
+        id="panel-flashcards"
+        class="mode-panel"
+        role="tabpanel"
+        aria-labelledby="tab-flashcards"
+      >
+        <div class="toolbar-row">
+          <div class="filter-pills" role="group" aria-label="카드 필터">
+            <button type="button" class="filter-pill is-active" data-filter="all">전체</button>
+            <button type="button" class="filter-pill" data-filter="expression">핵심 표현</button>
+            <button type="button" class="filter-pill" data-filter="word">핵심 단어</button>
+            <button type="button" class="filter-pill" id="filter-review-pill" data-filter="review">
+              복습할 카드
+            </button>
+          </div>
+          <button type="button" class="shuffle-btn" id="btn-shuffle">카드 섞기</button>
+        </div>
+
+        <div id="flashcard-empty" class="empty-state" hidden>
+          <p class="empty-title" id="empty-state-title">복습할 카드가 아직 없어요.</p>
+          <p class="empty-desc">
+            카드를 공부하면서 &lsquo;다시 볼래요&rsquo;를 누르면 이곳에 모아 볼 수 있어요.
+          </p>
+          <button type="button" class="secondary-action-btn" id="btn-show-all-cards">
+            전체 카드로 돌아가기
+          </button>
+        </div>
+
+        <div id="flashcard-stage-wrap">
+          <div class="flashcard-scene">
+            <div
+              id="flashcard"
+              class="flashcard"
+              tabindex="0"
+              role="button"
+              aria-pressed="false"
+              aria-label="영어 플래시카드. 클릭하거나 스페이스 바를 눌러 뜻과 예문을 확인하세요."
+            >
+              <!-- 앞면: 이모지, 영어 & 발음 -->
+              <div class="card-face card-front">
+                <div class="card-top-row">
+                  <span class="item-type-label" id="card-type-front">핵심 표현</span>
+                  <span class="card-status-tag" id="card-status-front" hidden>외웠어요</span>
+                </div>
+
+                <div class="card-center-front">
+                  <span class="card-emoji" id="card-emoji-front" aria-hidden="true">👋</span>
+                  <p class="card-english" id="card-english-front">Hello, I'm Chanha.</p>
+                  <button type="button" class="speak-pill-btn" id="btn-speak-front">
+                    <svg class="speaker-icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        d="M11 5L6 9H2v6h4l5 4V5zm4.5 2.5a6.5 6.5 0 0 1 0 9m2.8-11.8a10 10 0 0 1 0 14.6"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                    <span>발음 듣기</span>
+                  </button>
+                </div>
+
+                <p class="card-hint">카드를 눌러 뜻과 예문 보기</p>
+              </div>
+
+              <!-- 뒷면: 뜻, 예문 & 팁 -->
+              <div class="card-face card-back">
+                <div class="card-top-row">
+                  <span class="item-type-label" id="card-type-back">핵심 표현</span>
+                  <button type="button" class="mini-speak-btn" id="btn-speak-back-word">
+                    <svg class="speaker-icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        d="M11 5L6 9H2v6h4l5 4V5zm4.5 2.5a6.5 6.5 0 0 1 0 9"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                    <span>다시 듣기</span>
+                  </button>
+                </div>
+
+                <div class="card-back-body">
+                  <div class="card-back-title-row">
+                    <span class="card-back-emoji" id="card-emoji-back" aria-hidden="true">👋</span>
+                    <p class="card-english-small" id="card-english-back">Hello, I'm Chanha.</p>
+                  </div>
+                  <p class="card-korean" id="card-korean-back">안녕, 나는 찬하야.</p>
+
+                  <div class="example-box">
+                    <div class="example-head">
+                      <span class="example-label">예문</span>
+                      <button type="button" class="mini-speak-btn" id="btn-speak-example">
+                        <svg class="speaker-icon" viewBox="0 0 24 24" aria-hidden="true">
+                          <path
+                            d="M11 5L6 9H2v6h4l5 4V5zm4.5 2.5a6.5 6.5 0 0 1 0 9"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          />
+                        </svg>
+                        <span>예문 듣기</span>
+                      </button>
+                    </div>
+                    <p class="example-en" id="card-example-en"></p>
+                    <p class="example-ko" id="card-example-ko"></p>
+                  </div>
+
+                  <p class="card-tip" id="card-tip"></p>
+                </div>
+
+                <p class="card-hint">다시 누르면 앞면으로 돌아가요</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="card-controls">
+            <div class="nav-controls">
+              <button type="button" class="nav-btn" id="btn-prev-card">이전</button>
+              <span class="card-counter" id="card-counter">1 / 12</span>
+              <button type="button" class="nav-btn" id="btn-next-card">다음</button>
+            </div>
+
+            <div class="mastery-controls">
+              <button type="button" class="check-btn check-review" id="btn-mark-review">
+                다시 볼래요
+              </button>
+              <button type="button" class="check-btn check-mastered" id="btn-mark-mastered">
+                외웠어요
+              </button>
+            </div>
+          </div>
+
+          <p class="keyboard-hint">단축키: Space 뒤집기 · ← / → 이동 · S 발음 듣기</p>
+        </div>
+      </section>
+
+      <!-- 2. 발음·목록 듣기 뷰 -->
+      <section
+        id="panel-list"
+        class="mode-panel"
+        role="tabpanel"
+        aria-labelledby="tab-list"
+        hidden
+      >
+        <div class="list-audio-bar">
+          <div class="audio-bar-actions">
+            <button type="button" class="autoplay-btn" id="btn-autoplay">
+              <svg class="speaker-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M8 5v14l11-7z"
+                  fill="currentColor"
+                />
+              </svg>
+              <span id="autoplay-label">전체 이어 듣기</span>
+            </button>
+            <label class="repeat-toggle">
+              <input type="checkbox" id="toggle-repeat" />
+              <span>2번씩 따라 읽기</span>
+            </label>
+          </div>
+          <p class="autoplay-status" id="autoplay-status" aria-live="polite"></p>
+        </div>
+
+        <div class="list-sections">
+          <div class="list-group">
+            <h3 class="list-group-title" id="list-expressions-title">핵심 표현 (4)</h3>
+            <div class="item-list" id="list-expressions"></div>
+          </div>
+
+          <div class="list-group">
+            <h3 class="list-group-title" id="list-words-title">핵심 단어 (8)</h3>
+            <div class="item-list" id="list-words"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. 숙제 확인 퀴즈 뷰 -->
+      <section
+        id="panel-quiz"
+        class="mode-panel"
+        role="tabpanel"
+        aria-labelledby="tab-quiz"
+        hidden
+      >
+        <div class="quiz-box" id="quiz-box"></div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <p>찬하의 학습 기록은 이 기기의 브라우저에 자동 저장됩니다.</p>
+    </footer>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
