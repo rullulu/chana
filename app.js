@@ -1,8 +1,9 @@
 import { LESSONS } from "./data.js";
 
 const STORAGE_KEY = "chana_eng3_s1_v1";
-const SYNC_URL_STORAGE_KEY = "chana_eng3_s1_sync_url_v1";
-const DEFAULT_SYNC_URL = "";
+const SYNC_URL_STORAGE_KEY = "chana_eng3_s1_firebase_url_v1";
+const DEFAULT_FIREBASE_DB_URL = "";
+const FIREBASE_HW_PATH = "chana_eng3_s1/homework";
 
 function createEmptyHomeworkMap() {
   const map = {};
@@ -85,15 +86,27 @@ function loadState() {
   }
 }
 
-function validateSyncUrl(rawUrl) {
-  const trimmed = String(rawUrl || "").trim();
-  if (!trimmed) return "";
+function normalizeFirebaseDbUrl(rawInput) {
+  let candidate = String(rawInput || "").trim();
+  if (!candidate) return "";
+
+  const configMatch = candidate.match(
+    /databaseURL["']?\s*[:=]\s*["'](https?:\/\/[^"'\s,}]+)["']/i
+  );
+  if (configMatch && configMatch[1]) {
+    candidate = configMatch[1].trim();
+  }
+
   try {
-    const parsed = new URL(trimmed);
+    const parsed = new URL(candidate);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       return "";
     }
-    return parsed.toString();
+    let cleanPath = parsed.pathname.replace(/\/+$/, "");
+    cleanPath = cleanPath.replace(new RegExp(`/${FIREBASE_HW_PATH}.*$`), "");
+    cleanPath = cleanPath.replace(/\.json$/i, "");
+    cleanPath = cleanPath.replace(/\/+$/, "");
+    return `${parsed.origin}${cleanPath}`;
   } catch {
     return "";
   }
@@ -104,7 +117,7 @@ function extractSyncUrlFromLocation() {
     const hash = window.location.hash ? window.location.hash.slice(1) : "";
     if (hash) {
       const hashParams = new URLSearchParams(hash);
-      const fromHash = validateSyncUrl(hashParams.get("sync"));
+      const fromHash = normalizeFirebaseDbUrl(hashParams.get("sync"));
       if (fromHash) {
         window.history.replaceState(null, "", window.location.pathname);
         return fromHash;
@@ -112,7 +125,7 @@ function extractSyncUrlFromLocation() {
     }
     if (window.location.search) {
       const searchParams = new URLSearchParams(window.location.search);
-      const fromSearch = validateSyncUrl(searchParams.get("sync"));
+      const fromSearch = normalizeFirebaseDbUrl(searchParams.get("sync"));
       if (fromSearch) {
         window.history.replaceState(null, "", window.location.pathname);
         return fromSearch;
@@ -137,13 +150,13 @@ function loadSyncUrl() {
 
   try {
     const stored = window.localStorage.getItem(SYNC_URL_STORAGE_KEY);
-    const validStored = validateSyncUrl(stored);
+    const validStored = normalizeFirebaseDbUrl(stored);
     if (validStored) return validStored;
   } catch {
     // Ignore storage errors
   }
 
-  return validateSyncUrl(DEFAULT_SYNC_URL);
+  return normalizeFirebaseDbUrl(DEFAULT_FIREBASE_DB_URL);
 }
 
 function saveSyncUrl(url) {
@@ -184,6 +197,8 @@ const state = {
   syncMessage: "",
   lastSyncedAt: "",
   pendingLessonOps: new Map(),
+  eventSource: null,
+  streamConnected: false,
   pollTimerId: null,
   lastVisibilityPullAt: 0
 };
@@ -493,7 +508,7 @@ function disarmResetButton() {
   els.btnResetUnit.textContent = "단원 기록 초기화";
 }
 
-// Homework & Google Sheets Sync Helpers
+// Homework & Firebase RTDB Sync Helpers
 function isHomeworkChecked(lessonId) {
   return Boolean(state.homeworkMap[lessonId] && state.homeworkMap[lessonId].checked);
 }
@@ -504,6 +519,10 @@ function getHomeworkEntry(lessonId) {
 
 function getHomeworkCheckedCount() {
   return LESSONS.filter((lesson) => isHomeworkChecked(lesson.id)).length;
+}
+
+function isValidLessonId(lessonId) {
+  return LESSONS.some((lesson) => lesson.id === lessonId);
 }
 
 function formatNowTimeShort() {
@@ -528,14 +547,22 @@ function buildShareLink(syncUrl) {
   return `${base}#sync=${encodeURIComponent(syncUrl)}`;
 }
 
+function getHomeworkCollectionUrl(dbUrl) {
+  return `${dbUrl}/${FIREBASE_HW_PATH}.json`;
+}
+
+function getLessonUrl(dbUrl, lessonId) {
+  return `${dbUrl}/${FIREBASE_HW_PATH}/${lessonId}.json`;
+}
+
 function renderSyncBar() {
   if (!els.syncDot || !els.syncStatusText) return;
   els.syncDot.classList.remove("is-synced", "is-syncing", "is-error");
 
   if (!state.syncUrl) {
-    els.syncStatusText.textContent = "구글 시트 미연결 · 이 기기에만 저장 중";
+    els.syncStatusText.textContent = "Firebase 미연결 · 이 기기에만 저장 중";
     if (els.btnSyncNow) els.btnSyncNow.hidden = true;
-    if (els.btnOpenSyncModal) els.btnOpenSyncModal.textContent = "동기화 설정";
+    if (els.btnOpenSyncModal) els.btnOpenSyncModal.textContent = "Firebase 연결";
     return;
   }
 
@@ -549,64 +576,204 @@ function renderSyncBar() {
 
   if (state.syncStatus === "syncing") {
     els.syncDot.classList.add("is-syncing");
-    els.syncStatusText.textContent = "구글 시트와 숙제 체크를 동기화하는 중...";
+    els.syncStatusText.textContent = "Firebase와 숙제 체크를 동기화하는 중...";
   } else if (state.syncStatus === "error") {
     els.syncDot.classList.add("is-error");
     els.syncStatusText.textContent =
-      state.syncMessage || "구글 시트 동기화 연결에 문제가 있어요. 새로고침을 눌러 다시 확인하세요.";
+      state.syncMessage || "Firebase 연결에 문제가 있어요. 새로고침을 눌러 다시 확인하세요.";
   } else {
     els.syncDot.classList.add("is-synced");
-    els.syncStatusText.textContent = state.lastSyncedAt
-      ? `구글 시트 동기화됨 (${state.lastSyncedAt})`
-      : "구글 시트 동기화 연결됨";
+    if (state.streamConnected) {
+      els.syncStatusText.textContent = state.lastSyncedAt
+        ? `Firebase 실시간 동기화 중 (${state.lastSyncedAt})`
+        : "Firebase 실시간 동기화 중";
+    } else {
+      els.syncStatusText.textContent = state.lastSyncedAt
+        ? `Firebase 동기화됨 (${state.lastSyncedAt})`
+        : "Firebase 동기화 연결됨";
+    }
   }
 }
 
 function applyRemoteLessons(lessonsPayload) {
-  if (!lessonsPayload || typeof lessonsPayload !== "object") return;
+  const mapObj = lessonsPayload && typeof lessonsPayload === "object" ? lessonsPayload : {};
   LESSONS.forEach((lesson) => {
     if (state.pendingLessonOps.has(lesson.id)) return;
-    if (Object.prototype.hasOwnProperty.call(lessonsPayload, lesson.id)) {
-      state.homeworkMap[lesson.id] = normalizeHomeworkEntry(lessonsPayload[lesson.id]);
+    if (Object.prototype.hasOwnProperty.call(mapObj, lesson.id)) {
+      state.homeworkMap[lesson.id] = normalizeHomeworkEntry(mapObj[lesson.id]);
+    } else {
+      state.homeworkMap[lesson.id] = { checked: false, source: "", updatedAt: "" };
     }
   });
   saveState();
 }
 
-async function fetchRemoteState(syncUrl) {
-  const sep = syncUrl.includes("?") ? "&" : "?";
-  const url = `${syncUrl}${sep}action=get&t=${Date.now()}`;
-  const response = await fetch(url, {
+function renderHomeworkViews() {
+  renderSyncBar();
+  renderHeaderAndNav();
+  renderUnitBanner();
+  renderQuizHomeworkBar();
+}
+
+async function fetchRemoteState(dbUrl) {
+  const response = await fetch(getHomeworkCollectionUrl(dbUrl), {
     method: "GET",
-    redirect: "follow"
+    cache: "no-store"
   });
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }
   const data = await response.json();
-  if (!data || !data.ok || !data.lessons || typeof data.lessons !== "object") {
-    throw new Error((data && data.error) || "올바른 동기화 응답이 아닙니다.");
+  if (data === null) {
+    return {};
+  }
+  if (typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("올바른 Firebase Realtime Database 응답이 아닙니다.");
   }
   return data;
 }
 
-async function postRemoteAction(syncUrl, payload) {
-  const response = await fetch(syncUrl, {
-    method: "POST",
-    redirect: "follow",
+async function putLessonRemote(dbUrl, lessonId, entry) {
+  const response = await fetch(getLessonUrl(dbUrl, lessonId), {
+    method: "PUT",
     headers: {
-      "Content-Type": "text/plain;charset=utf-8"
+      "Content-Type": "application/json"
     },
-    body: JSON.stringify(payload)
+    body: JSON.stringify(entry)
   });
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }
   const data = await response.json();
-  if (!data || !data.ok || !data.lessons || typeof data.lessons !== "object") {
-    throw new Error((data && data.error) || "동기화 저장에 실패했습니다.");
+  return normalizeHomeworkEntry(data);
+}
+
+function disconnectRealtimeStream() {
+  if (state.eventSource) {
+    state.eventSource.close();
+    state.eventSource = null;
   }
-  return data;
+  state.streamConnected = false;
+}
+
+function handleFirebaseStreamPut(rawData) {
+  let payload;
+  try {
+    payload = JSON.parse(rawData);
+  } catch {
+    return;
+  }
+  if (!payload || typeof payload !== "object") return;
+
+  const path = String(payload.path || "");
+  const data = payload.data;
+
+  if (path === "/") {
+    applyRemoteLessons(data);
+  } else {
+    const lessonMatch = path.match(/^\/(lesson-[1-6])$/);
+    if (lessonMatch) {
+      const lessonId = lessonMatch[1];
+      if (!state.pendingLessonOps.has(lessonId)) {
+        state.homeworkMap[lessonId] = normalizeHomeworkEntry(data);
+        saveState();
+      }
+    } else {
+      const fieldMatch = path.match(/^\/(lesson-[1-6])\/(checked|source|updatedAt)$/);
+      if (fieldMatch) {
+        const [, lessonId, field] = fieldMatch;
+        if (!state.pendingLessonOps.has(lessonId)) {
+          const nextEntry = { ...getHomeworkEntry(lessonId), [field]: data };
+          state.homeworkMap[lessonId] = normalizeHomeworkEntry(nextEntry);
+          saveState();
+        }
+      } else {
+        return;
+      }
+    }
+  }
+
+  state.streamConnected = true;
+  state.syncStatus = "synced";
+  state.syncMessage = "";
+  state.lastSyncedAt = formatNowTimeShort();
+  renderHomeworkViews();
+}
+
+function handleFirebaseStreamPatch(rawData) {
+  let payload;
+  try {
+    payload = JSON.parse(rawData);
+  } catch {
+    return;
+  }
+  if (!payload || typeof payload !== "object") return;
+
+  const path = String(payload.path || "");
+  const data = payload.data;
+  if (!data || typeof data !== "object") return;
+
+  if (path === "/") {
+    Object.keys(data).forEach((key) => {
+      if (isValidLessonId(key) && !state.pendingLessonOps.has(key)) {
+        state.homeworkMap[key] = normalizeHomeworkEntry(data[key]);
+      }
+    });
+    saveState();
+  } else {
+    const lessonMatch = path.match(/^\/(lesson-[1-6])$/);
+    if (lessonMatch) {
+      const lessonId = lessonMatch[1];
+      if (!state.pendingLessonOps.has(lessonId)) {
+        const merged = { ...getHomeworkEntry(lessonId), ...data };
+        state.homeworkMap[lessonId] = normalizeHomeworkEntry(merged);
+        saveState();
+      }
+    } else {
+      return;
+    }
+  }
+
+  state.streamConnected = true;
+  state.syncStatus = "synced";
+  state.syncMessage = "";
+  state.lastSyncedAt = formatNowTimeShort();
+  renderHomeworkViews();
+}
+
+function connectRealtimeStream() {
+  disconnectRealtimeStream();
+  if (!state.syncUrl || typeof window.EventSource !== "function") return;
+
+  const es = new window.EventSource(getHomeworkCollectionUrl(state.syncUrl));
+  state.eventSource = es;
+
+  es.addEventListener("put", (event) => {
+    if (state.eventSource !== es) return;
+    handleFirebaseStreamPut(event.data);
+  });
+
+  es.addEventListener("patch", (event) => {
+    if (state.eventSource !== es) return;
+    handleFirebaseStreamPatch(event.data);
+  });
+
+  const handlePermissionError = () => {
+    if (state.eventSource !== es) return;
+    disconnectRealtimeStream();
+    state.syncStatus = "error";
+    state.syncMessage = "Firebase 권한 오류예요. Realtime Database 규칙을 확인해 주세요.";
+    renderSyncBar();
+  };
+
+  es.addEventListener("cancel", handlePermissionError);
+  es.addEventListener("auth_revoked", handlePermissionError);
+
+  es.onerror = () => {
+    if (state.eventSource !== es) return;
+    state.streamConnected = false;
+    renderSyncBar();
+  };
 }
 
 async function pullHomeworkFromRemote({ silent = false } = {}) {
@@ -617,19 +784,16 @@ async function pullHomeworkFromRemote({ silent = false } = {}) {
     renderSyncBar();
   }
   try {
-    const data = await fetchRemoteState(state.syncUrl);
-    applyRemoteLessons(data.lessons);
+    const lessonsData = await fetchRemoteState(state.syncUrl);
+    applyRemoteLessons(lessonsData);
     state.syncStatus = "synced";
     state.syncMessage = "";
     state.lastSyncedAt = formatNowTimeShort();
-    renderSyncBar();
-    renderHeaderAndNav();
-    renderUnitBanner();
-    renderQuizHomeworkBar();
+    renderHomeworkViews();
   } catch {
     if (!silent || state.syncStatus !== "synced") {
       state.syncStatus = "error";
-      state.syncMessage = "구글 시트 동기화를 확인하지 못했어요. 새로고침을 눌러 다시 시도하세요.";
+      state.syncMessage = "Firebase 연결을 확인하지 못했어요. 새로고침을 눌러 다시 시도하세요.";
       renderSyncBar();
     }
   }
@@ -639,7 +803,7 @@ async function pushHomeworkToRemote(lessonId, checked, source) {
   const opToken = (state.pendingLessonOps.get(lessonId) || 0) + 1;
   state.pendingLessonOps.set(lessonId, opToken);
 
-  state.homeworkMap[lessonId] = checked
+  const nextEntry = checked
     ? {
         checked: true,
         source: source === "quiz" ? "퀴즈 통과" : "직접 체크",
@@ -650,6 +814,8 @@ async function pushHomeworkToRemote(lessonId, checked, source) {
         source: "",
         updatedAt: ""
       };
+
+  state.homeworkMap[lessonId] = nextEntry;
   saveState();
   renderHeaderAndNav();
   renderUnitBanner();
@@ -665,28 +831,21 @@ async function pushHomeworkToRemote(lessonId, checked, source) {
   renderSyncBar();
 
   try {
-    const data = await postRemoteAction(state.syncUrl, {
-      action: "set",
-      lessonId,
-      checked: Boolean(checked),
-      source
-    });
+    const savedEntry = await putLessonRemote(state.syncUrl, lessonId, nextEntry);
     if (state.pendingLessonOps.get(lessonId) === opToken) {
       state.pendingLessonOps.delete(lessonId);
-      applyRemoteLessons(data.lessons);
+      state.homeworkMap[lessonId] = savedEntry;
+      saveState();
       state.syncStatus = "synced";
       state.syncMessage = "";
       state.lastSyncedAt = formatNowTimeShort();
-      renderSyncBar();
-      renderHeaderAndNav();
-      renderUnitBanner();
-      renderQuizHomeworkBar();
+      renderHomeworkViews();
     }
   } catch {
     if (state.pendingLessonOps.get(lessonId) === opToken) {
       state.pendingLessonOps.delete(lessonId);
       state.syncStatus = "error";
-      state.syncMessage = "구글 시트 저장에 실패했어요. 잠시 후 새로고침을 눌러 확인해 주세요.";
+      state.syncMessage = "Firebase 저장에 실패했어요. 잠시 후 새로고침을 눌러 확인해 주세요.";
       renderSyncBar();
     }
   }
@@ -1334,6 +1493,7 @@ function startSyncPolling() {
   state.pollTimerId = window.setInterval(() => {
     if (!state.syncUrl) return;
     if (document.visibilityState !== "visible") return;
+    if (state.streamConnected) return;
     if (state.pendingLessonOps.size > 0) return;
     pullHomeworkFromRemote({ silent: true });
   }, 15000);
@@ -1346,6 +1506,9 @@ function triggerVisibilityPull() {
   if (now - state.lastVisibilityPullAt < 2500) return;
   state.lastVisibilityPullAt = now;
   pullHomeworkFromRemote({ silent: true });
+  if (!state.streamConnected) {
+    connectRealtimeStream();
+  }
 }
 
 // Actions
@@ -1466,6 +1629,9 @@ if (els.btnQuizToggleHomework) {
 if (els.btnSyncNow) {
   els.btnSyncNow.addEventListener("click", () => {
     pullHomeworkFromRemote({ silent: false });
+    if (!state.streamConnected) {
+      connectRealtimeStream();
+    }
   });
 }
 
@@ -1487,50 +1653,62 @@ if (els.syncModalBackdrop) {
 
 if (els.btnSaveSyncUrl) {
   els.btnSaveSyncUrl.addEventListener("click", async () => {
-    const validUrl = validateSyncUrl(els.inputSyncUrl.value);
+    const validUrl = normalizeFirebaseDbUrl(els.inputSyncUrl.value);
     if (!validUrl) {
       setSyncModalFeedback(
-        "올바른 http:// 또는 https:// Apps Script 웹 앱 주소를 입력해 주세요.",
+        "올바른 Firebase Realtime Database 주소(https://...firebasedatabase.app)를 입력해 주세요.",
         "error"
       );
       return;
     }
 
     els.btnSaveSyncUrl.disabled = true;
-    setSyncModalFeedback("구글 시트 연결을 확인하고 있어요...", "info");
+    setSyncModalFeedback("Firebase 연결을 확인하고 있어요...", "info");
 
     try {
-      let data = await fetchRemoteState(validUrl);
+      const remoteLessons = await fetchRemoteState(validUrl);
       const localCheckedToMerge = LESSONS.filter(
         (lesson) =>
           isHomeworkChecked(lesson.id) &&
-          !(data.lessons[lesson.id] && data.lessons[lesson.id].checked)
+          !(remoteLessons[lesson.id] && remoteLessons[lesson.id].checked)
       ).map((lesson) => lesson.id);
 
       if (localCheckedToMerge.length > 0) {
-        data = await postRemoteAction(validUrl, {
-          action: "merge_checked",
-          lessonIds: localCheckedToMerge
+        const mergedEntries = await Promise.all(
+          localCheckedToMerge.map(async (lessonId) => {
+            const current = getHomeworkEntry(lessonId);
+            const payload = {
+              checked: true,
+              source: current.source || "직접 체크",
+              updatedAt: current.updatedAt || formatNowTimestampKst()
+            };
+            const saved = await putLessonRemote(validUrl, lessonId, payload);
+            return [lessonId, saved];
+          })
+        );
+        mergedEntries.forEach(([lessonId, saved]) => {
+          remoteLessons[lessonId] = saved;
         });
       }
 
       state.syncUrl = validUrl;
       saveSyncUrl(validUrl);
-      applyRemoteLessons(data.lessons);
+      applyRemoteLessons(remoteLessons);
       state.syncStatus = "synced";
       state.syncMessage = "";
       state.lastSyncedAt = formatNowTimeShort();
 
+      connectRealtimeStream();
       renderSyncModalState();
       renderAll();
       startSyncPolling();
       setSyncModalFeedback(
-        "연결 완료! 이제 찬하와 부모님 기기에서 숙제 확인 체크가 함께 보입니다.",
+        "연결 완료! 이제 찬하와 부모님 기기에서 숙제 체크가 실시간으로 함께 보입니다.",
         "success"
       );
     } catch {
       setSyncModalFeedback(
-        "연결에 실패했어요. 웹 앱 배포 시 '액세스: 모든 사용자'와 /exec 주소를 확인해 주세요.",
+        "연결에 실패했어요. Firebase Realtime Database 주소와 규칙(database.rules.json)을 확인해 주세요.",
         "error"
       );
     } finally {
@@ -1562,7 +1740,7 @@ if (els.btnCopyShareLink) {
     }
     setSyncModalFeedback(
       copied
-        ? "연결 링크를 복사했어요! 찬하 기기나 부모님 폰에서 이 링크를 열면 바로 연결됩니다."
+        ? "연결 링크를 복사했어요! 찬하 기기나 부모님 폰에서 이 링크를 열면 바로 실시간 연결됩니다."
         : "아래 링크를 길게 눌러 전체 복사해 주세요.",
       copied ? "success" : "info"
     );
@@ -1571,15 +1749,16 @@ if (els.btnCopyShareLink) {
 
 if (els.btnDisconnectSync) {
   els.btnDisconnectSync.addEventListener("click", () => {
+    disconnectRealtimeStream();
+    stopSyncPolling();
     state.syncUrl = "";
     state.syncStatus = "disconnected";
     state.syncMessage = "";
     state.lastSyncedAt = "";
     saveSyncUrl("");
-    stopSyncPolling();
     renderSyncModalState();
     renderSyncBar();
-    setSyncModalFeedback("구글 시트 연결을 해제했어요. 이 기기에만 저장됩니다.", "info");
+    setSyncModalFeedback("Firebase 연결을 해제했어요. 이 기기에만 저장됩니다.", "info");
   });
 }
 
@@ -1725,6 +1904,7 @@ resetCardOrderForLesson(false);
 renderAll();
 if (state.syncUrl) {
   pullHomeworkFromRemote({ silent: false });
+  connectRealtimeStream();
   startSyncPolling();
 }
 

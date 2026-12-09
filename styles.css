@@ -1613,6 +1613,13 @@ button:focus-visible,
   gap: 6px;
 }
 
+.sync-help-steps a {
+  color: var(--unit-accent-ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .sync-help-steps code {
   padding: 1px 5px;
   border-radius: 4px;

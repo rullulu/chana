@@ -1,0 +1,15 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "chana_eng3_s1": {
+      "homework": {
+        ".read": true,
+        "$lessonId": {
+          ".write": "$lessonId === 'lesson-1' || $lessonId === 'lesson-2' || $lessonId === 'lesson-3' || $lessonId === 'lesson-4' || $lessonId === 'lesson-5' || $lessonId === 'lesson-6'",
+          ".validate": "newData.hasChildren(['checked']) && newData.child('checked').isBoolean() && (!newData.hasChild('source') || (newData.child('source').isString() && newData.child('source').val().length <= 40)) && (!newData.hasChild('updatedAt') || (newData.child('updatedAt').isString() && newData.child('updatedAt').val().length <= 40))"
+        }
+      }
+    }
+  }
+}

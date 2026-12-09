@@ -68,11 +68,11 @@
       <div class="sync-bar" id="sync-bar">
         <div class="sync-status-group" aria-live="polite">
           <span class="sync-dot" id="sync-dot" aria-hidden="true"></span>
-          <span class="sync-status-text" id="sync-status-text">구글 시트 미연결 · 이 기기에만 저장 중</span>
+          <span class="sync-status-text" id="sync-status-text">Firebase 미연결 · 이 기기에만 저장 중</span>
         </div>
         <div class="sync-actions">
           <button type="button" class="sync-action-btn" id="btn-sync-now" hidden>새로고침</button>
-          <button type="button" class="sync-action-btn is-primary" id="btn-open-sync-modal">동기화 설정</button>
+          <button type="button" class="sync-action-btn is-primary" id="btn-open-sync-modal">Firebase 연결</button>
         </div>
       </div>
 
@@ -387,10 +387,10 @@
     </main>
 
     <footer class="site-footer">
-      <p>학습 기록은 이 기기에 자동 저장되며, 구글 시트를 연결하면 찬하와 부모님 기기에서 숙제 체크가 함께 동기화됩니다.</p>
+      <p>학습 기록은 이 기기에 자동 저장되며, Firebase를 연결하면 찬하와 부모님 기기에서 숙제 체크가 실시간으로 함께 보입니다.</p>
     </footer>
 
-    <!-- 구글 시트 동기화 설정 모달 -->
+    <!-- Firebase 실시간 동기화 설정 모달 -->
     <div
       id="sync-modal-backdrop"
       class="modal-backdrop"
@@ -401,7 +401,7 @@
     >
       <div class="sync-modal-card">
         <div class="sync-modal-header">
-          <h2 id="sync-modal-title">구글 시트 동기화 설정</h2>
+          <h2 id="sync-modal-title">Firebase 실시간 동기화 설정</h2>
           <button
             type="button"
             class="modal-close-btn"
@@ -413,17 +413,17 @@
         </div>
 
         <p class="sync-modal-desc">
-          구글 시트(Apps Script) 웹 앱 주소를 한 번 연결하면 찬하 기기와 부모님 기기에서 숙제 확인 체크를 함께 보고 바로 체크·해제할 수 있어요.
+          Firebase Realtime Database 주소를 한 번 연결하면 찬하 기기와 부모님 기기에서 숙제 확인 체크가 새로고침 없이 실시간으로 함께 보입니다.
         </p>
 
         <div class="sync-form-group">
-          <label for="input-sync-url" class="sync-input-label">Apps Script 웹 앱 주소 (URL)</label>
+          <label for="input-sync-url" class="sync-input-label">Firebase Realtime Database 주소 (URL)</label>
           <div class="sync-form-row">
             <input
-              type="url"
+              type="text"
               id="input-sync-url"
               class="sync-url-input"
-              placeholder="https://script.google.com/macros/s/.../exec"
+              placeholder="https://프로젝트-default-rtdb.asia-southeast1.firebasedatabase.app"
               autocomplete="off"
               spellcheck="false"
             />
@@ -438,7 +438,7 @@
         <div id="sync-share-box" class="sync-share-box" hidden>
           <p class="sync-share-title">다른 기기(찬하 태블릿·부모님 폰)에 연결하기</p>
           <p class="sync-share-desc">
-            아래 연결 링크를 카톡 등으로 보내 열기만 하면 주소를 따로 입력하지 않아도 자동으로 동기화됩니다.
+            아래 연결 링크를 카톡 등으로 보내 열기만 하면 주소를 따로 입력하지 않아도 실시간 동기화가 자동 연결됩니다.
           </p>
           <div class="sync-form-row">
             <input
@@ -460,14 +460,15 @@
         </div>
 
         <details class="sync-help-details">
-          <summary>구글 시트 연결 방법 (처음 1번만 설정 · 약 2분)</summary>
+          <summary>Firebase 연결 방법 (무료 Spark 플랜 · 약 2분)</summary>
           <ol class="sync-help-steps">
-            <li>구글 드라이브에서 새 스프레드시트를 만듭니다.</li>
-            <li>상단 메뉴에서 <strong>확장 프로그램 → Apps Script</strong>를 엽니다.</li>
-            <li>저장소의 <code>apps-script/Code.gs</code> 코드를 붙여 넣고 저장합니다.</li>
+            <li><a href="https://console.firebase.google.com/" target="_blank" rel="noopener noreferrer">Firebase 콘솔</a>에서 프로젝트를 만듭니다.</li>
+            <li>왼쪽 메뉴 <strong>빌드 → Realtime Database → 데이터베이스 만들기</strong>를 선택합니다(싱가포르 등 가까운 리전).</li>
             <li>
-              오른쪽 위 <strong>배포 → 새 배포 → 유형: 웹 앱</strong>을 선택하고,
-              <strong>다음 사용자 권한으로 실행: 나</strong>, <strong>액세스 권한이 있는 사용자: 모든 사용자</strong>로 설정해 배포한 뒤 생성된 <code>/exec</code> 주소를 위에 붙여 넣으세요.
+              <strong>규칙</strong> 탭에 저장소의 <code>firebase/database.rules.json</code> 규칙을 붙여 넣고 <strong>게시</strong>합니다.
+            </li>
+            <li>
+              <strong>데이터</strong> 탭 상단의 <code>https://...firebasedatabase.app</code> 주소를 복사해 위에 붙여 넣으세요(설정 코드 <code>databaseURL</code> 줄 그대로 붙여 넣어도 자동 인식됩니다).
             </li>
           </ol>
         </details>
