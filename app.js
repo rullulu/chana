@@ -1,38 +1,165 @@
 import { LESSONS } from "./data.js";
 
 const STORAGE_KEY = "chana_eng3_s1_v1";
+const SYNC_URL_STORAGE_KEY = "chana_eng3_s1_sync_url_v1";
+const DEFAULT_SYNC_URL = "";
+
+function createEmptyHomeworkMap() {
+  const map = {};
+  LESSONS.forEach((lesson) => {
+    map[lesson.id] = { checked: false, source: "", updatedAt: "" };
+  });
+  return map;
+}
 
 const DEFAULT_PERSISTED = {
   masteredIds: [],
   reviewIds: [],
-  quizPassedUnits: [],
+  homeworkMap: createEmptyHomeworkMap(),
   rate: 1,
   repeatTwice: false,
   activeLessonId: LESSONS[0].id
 };
 
+function normalizeHomeworkEntry(entry) {
+  if (!entry || typeof entry !== "object") {
+    return { checked: false, source: "", updatedAt: "" };
+  }
+  const checked = Boolean(entry.checked);
+  return {
+    checked,
+    source: checked ? String(entry.source || "") : "",
+    updatedAt: checked ? String(entry.updatedAt || "") : ""
+  };
+}
+
 function loadState() {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_PERSISTED };
+    if (!raw) {
+      return {
+        ...DEFAULT_PERSISTED,
+        homeworkMap: createEmptyHomeworkMap()
+      };
+    }
     const parsed = JSON.parse(raw);
     const validLesson = LESSONS.some((l) => l.id === parsed.activeLessonId)
       ? parsed.activeLessonId
       : LESSONS[0].id;
+
+    const homeworkMap = createEmptyHomeworkMap();
+    if (parsed.homeworkMap && typeof parsed.homeworkMap === "object") {
+      LESSONS.forEach((lesson) => {
+        if (parsed.homeworkMap[lesson.id]) {
+          homeworkMap[lesson.id] = normalizeHomeworkEntry(parsed.homeworkMap[lesson.id]);
+        }
+      });
+    }
+
+    // Backward compatibility: migrate legacy quizPassedUnits
+    if (Array.isArray(parsed.quizPassedUnits)) {
+      parsed.quizPassedUnits.forEach((lessonId) => {
+        if (homeworkMap[lessonId] && !homeworkMap[lessonId].checked) {
+          homeworkMap[lessonId] = {
+            checked: true,
+            source: "퀴즈 통과",
+            updatedAt: ""
+          };
+        }
+      });
+    }
+
     return {
       masteredIds: Array.isArray(parsed.masteredIds) ? parsed.masteredIds : [],
       reviewIds: Array.isArray(parsed.reviewIds) ? parsed.reviewIds : [],
-      quizPassedUnits: Array.isArray(parsed.quizPassedUnits) ? parsed.quizPassedUnits : [],
+      homeworkMap,
       rate: parsed.rate === 0.75 ? 0.75 : 1,
       repeatTwice: Boolean(parsed.repeatTwice),
       activeLessonId: validLesson
     };
   } catch {
-    return { ...DEFAULT_PERSISTED };
+    return {
+      ...DEFAULT_PERSISTED,
+      homeworkMap: createEmptyHomeworkMap()
+    };
+  }
+}
+
+function validateSyncUrl(rawUrl) {
+  const trimmed = String(rawUrl || "").trim();
+  if (!trimmed) return "";
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return "";
+    }
+    return parsed.toString();
+  } catch {
+    return "";
+  }
+}
+
+function extractSyncUrlFromLocation() {
+  try {
+    const hash = window.location.hash ? window.location.hash.slice(1) : "";
+    if (hash) {
+      const hashParams = new URLSearchParams(hash);
+      const fromHash = validateSyncUrl(hashParams.get("sync"));
+      if (fromHash) {
+        window.history.replaceState(null, "", window.location.pathname);
+        return fromHash;
+      }
+    }
+    if (window.location.search) {
+      const searchParams = new URLSearchParams(window.location.search);
+      const fromSearch = validateSyncUrl(searchParams.get("sync"));
+      if (fromSearch) {
+        window.history.replaceState(null, "", window.location.pathname);
+        return fromSearch;
+      }
+    }
+  } catch {
+    // Ignore URL parsing errors
+  }
+  return "";
+}
+
+function loadSyncUrl() {
+  const fromLocation = extractSyncUrlFromLocation();
+  if (fromLocation) {
+    try {
+      window.localStorage.setItem(SYNC_URL_STORAGE_KEY, fromLocation);
+    } catch {
+      // Ignore storage errors
+    }
+    return fromLocation;
+  }
+
+  try {
+    const stored = window.localStorage.getItem(SYNC_URL_STORAGE_KEY);
+    const validStored = validateSyncUrl(stored);
+    if (validStored) return validStored;
+  } catch {
+    // Ignore storage errors
+  }
+
+  return validateSyncUrl(DEFAULT_SYNC_URL);
+}
+
+function saveSyncUrl(url) {
+  try {
+    if (url) {
+      window.localStorage.setItem(SYNC_URL_STORAGE_KEY, url);
+    } else {
+      window.localStorage.removeItem(SYNC_URL_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
   }
 }
 
 const persisted = loadState();
+const initialSyncUrl = loadSyncUrl();
 
 const state = {
   activeLessonId: persisted.activeLessonId,
@@ -43,7 +170,7 @@ const state = {
   isFlipped: false,
   masteredSet: new Set(persisted.masteredIds),
   reviewSet: new Set(persisted.reviewIds),
-  quizPassedSet: new Set(persisted.quizPassedUnits),
+  homeworkMap: persisted.homeworkMap,
   rate: persisted.rate,
   repeatTwice: persisted.repeatTwice,
   speakingTargetId: null,
@@ -51,17 +178,26 @@ const state = {
   autoplayToken: 0,
   resetArmed: false,
   resetTimerId: null,
-  quiz: null
+  quiz: null,
+  syncUrl: initialSyncUrl,
+  syncStatus: initialSyncUrl ? "syncing" : "disconnected", // "disconnected" | "syncing" | "synced" | "error"
+  syncMessage: "",
+  lastSyncedAt: "",
+  pendingLessonOps: new Map(),
+  pollTimerId: null,
+  lastVisibilityPullAt: 0
 };
 
 function saveState() {
   try {
+    const quizPassedUnits = LESSONS.filter((l) => isHomeworkChecked(l.id)).map((l) => l.id);
     window.localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({
         masteredIds: Array.from(state.masteredSet),
         reviewIds: Array.from(state.reviewSet),
-        quizPassedUnits: Array.from(state.quizPassedSet),
+        homeworkMap: state.homeworkMap,
+        quizPassedUnits,
         rate: state.rate,
         repeatTwice: state.repeatTwice,
         activeLessonId: state.activeLessonId
@@ -76,12 +212,20 @@ function saveState() {
 const els = {
   totalMasteredText: document.getElementById("total-mastered-text"),
   totalProgressFill: document.getElementById("total-progress-fill"),
+  totalHomeworkText: document.getElementById("total-homework-text"),
+  totalHomeworkFill: document.getElementById("total-homework-fill"),
   btnRateSlow: document.getElementById("btn-rate-slow"),
   btnRateNormal: document.getElementById("btn-rate-normal"),
+  syncDot: document.getElementById("sync-dot"),
+  syncStatusText: document.getElementById("sync-status-text"),
+  btnSyncNow: document.getElementById("btn-sync-now"),
+  btnOpenSyncModal: document.getElementById("btn-open-sync-modal"),
   ttsNotice: document.getElementById("tts-notice"),
   lessonNav: document.getElementById("lesson-nav"),
   unitNumberTag: document.getElementById("unit-number-tag"),
-  unitStampBadge: document.getElementById("unit-stamp-badge"),
+  btnToggleHomework: document.getElementById("btn-toggle-homework"),
+  unitHwLabel: document.getElementById("unit-hw-label"),
+  unitHwMeta: document.getElementById("unit-hw-meta"),
   unitTitleEn: document.getElementById("unit-title-en"),
   unitSubtitle: document.getElementById("unit-subtitle"),
   unitProgressText: document.getElementById("unit-progress-text"),
@@ -128,7 +272,20 @@ const els = {
   listWordsTitle: document.getElementById("list-words-title"),
   listExpressions: document.getElementById("list-expressions"),
   listWords: document.getElementById("list-words"),
-  quizBox: document.getElementById("quiz-box")
+  btnQuizToggleHomework: document.getElementById("btn-quiz-toggle-homework"),
+  quizHwBtnLabel: document.getElementById("quiz-hw-btn-label"),
+  quizHwTitle: document.getElementById("quiz-hw-title"),
+  quizHwDesc: document.getElementById("quiz-hw-desc"),
+  quizBox: document.getElementById("quiz-box"),
+  syncModalBackdrop: document.getElementById("sync-modal-backdrop"),
+  btnCloseSyncModal: document.getElementById("btn-close-sync-modal"),
+  inputSyncUrl: document.getElementById("input-sync-url"),
+  btnSaveSyncUrl: document.getElementById("btn-save-sync-url"),
+  syncModalFeedback: document.getElementById("sync-modal-feedback"),
+  syncShareBox: document.getElementById("sync-share-box"),
+  inputShareLink: document.getElementById("input-share-link"),
+  btnCopyShareLink: document.getElementById("btn-copy-share-link"),
+  btnDisconnectSync: document.getElementById("btn-disconnect-sync")
 };
 
 // Web Speech API Helper
@@ -336,6 +493,209 @@ function disarmResetButton() {
   els.btnResetUnit.textContent = "단원 기록 초기화";
 }
 
+// Homework & Google Sheets Sync Helpers
+function isHomeworkChecked(lessonId) {
+  return Boolean(state.homeworkMap[lessonId] && state.homeworkMap[lessonId].checked);
+}
+
+function getHomeworkEntry(lessonId) {
+  return state.homeworkMap[lessonId] || { checked: false, source: "", updatedAt: "" };
+}
+
+function getHomeworkCheckedCount() {
+  return LESSONS.filter((lesson) => isHomeworkChecked(lesson.id)).length;
+}
+
+function formatNowTimeShort() {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+function formatNowTimestampKst() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  const hh = String(now.getHours()).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  return `${y}-${m}-${d} ${hh}:${mm}`;
+}
+
+function buildShareLink(syncUrl) {
+  const base = `${window.location.origin}${window.location.pathname}`;
+  return `${base}#sync=${encodeURIComponent(syncUrl)}`;
+}
+
+function renderSyncBar() {
+  if (!els.syncDot || !els.syncStatusText) return;
+  els.syncDot.classList.remove("is-synced", "is-syncing", "is-error");
+
+  if (!state.syncUrl) {
+    els.syncStatusText.textContent = "구글 시트 미연결 · 이 기기에만 저장 중";
+    if (els.btnSyncNow) els.btnSyncNow.hidden = true;
+    if (els.btnOpenSyncModal) els.btnOpenSyncModal.textContent = "동기화 설정";
+    return;
+  }
+
+  if (els.btnSyncNow) {
+    els.btnSyncNow.hidden = false;
+    els.btnSyncNow.disabled = state.syncStatus === "syncing";
+  }
+  if (els.btnOpenSyncModal) {
+    els.btnOpenSyncModal.textContent = "연결 설정";
+  }
+
+  if (state.syncStatus === "syncing") {
+    els.syncDot.classList.add("is-syncing");
+    els.syncStatusText.textContent = "구글 시트와 숙제 체크를 동기화하는 중...";
+  } else if (state.syncStatus === "error") {
+    els.syncDot.classList.add("is-error");
+    els.syncStatusText.textContent =
+      state.syncMessage || "구글 시트 동기화 연결에 문제가 있어요. 새로고침을 눌러 다시 확인하세요.";
+  } else {
+    els.syncDot.classList.add("is-synced");
+    els.syncStatusText.textContent = state.lastSyncedAt
+      ? `구글 시트 동기화됨 (${state.lastSyncedAt})`
+      : "구글 시트 동기화 연결됨";
+  }
+}
+
+function applyRemoteLessons(lessonsPayload) {
+  if (!lessonsPayload || typeof lessonsPayload !== "object") return;
+  LESSONS.forEach((lesson) => {
+    if (state.pendingLessonOps.has(lesson.id)) return;
+    if (Object.prototype.hasOwnProperty.call(lessonsPayload, lesson.id)) {
+      state.homeworkMap[lesson.id] = normalizeHomeworkEntry(lessonsPayload[lesson.id]);
+    }
+  });
+  saveState();
+}
+
+async function fetchRemoteState(syncUrl) {
+  const sep = syncUrl.includes("?") ? "&" : "?";
+  const url = `${syncUrl}${sep}action=get&t=${Date.now()}`;
+  const response = await fetch(url, {
+    method: "GET",
+    redirect: "follow"
+  });
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  const data = await response.json();
+  if (!data || !data.ok || !data.lessons || typeof data.lessons !== "object") {
+    throw new Error((data && data.error) || "올바른 동기화 응답이 아닙니다.");
+  }
+  return data;
+}
+
+async function postRemoteAction(syncUrl, payload) {
+  const response = await fetch(syncUrl, {
+    method: "POST",
+    redirect: "follow",
+    headers: {
+      "Content-Type": "text/plain;charset=utf-8"
+    },
+    body: JSON.stringify(payload)
+  });
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  const data = await response.json();
+  if (!data || !data.ok || !data.lessons || typeof data.lessons !== "object") {
+    throw new Error((data && data.error) || "동기화 저장에 실패했습니다.");
+  }
+  return data;
+}
+
+async function pullHomeworkFromRemote({ silent = false } = {}) {
+  if (!state.syncUrl) return;
+  if (!silent) {
+    state.syncStatus = "syncing";
+    state.syncMessage = "";
+    renderSyncBar();
+  }
+  try {
+    const data = await fetchRemoteState(state.syncUrl);
+    applyRemoteLessons(data.lessons);
+    state.syncStatus = "synced";
+    state.syncMessage = "";
+    state.lastSyncedAt = formatNowTimeShort();
+    renderSyncBar();
+    renderHeaderAndNav();
+    renderUnitBanner();
+    renderQuizHomeworkBar();
+  } catch {
+    if (!silent || state.syncStatus !== "synced") {
+      state.syncStatus = "error";
+      state.syncMessage = "구글 시트 동기화를 확인하지 못했어요. 새로고침을 눌러 다시 시도하세요.";
+      renderSyncBar();
+    }
+  }
+}
+
+async function pushHomeworkToRemote(lessonId, checked, source) {
+  const opToken = (state.pendingLessonOps.get(lessonId) || 0) + 1;
+  state.pendingLessonOps.set(lessonId, opToken);
+
+  state.homeworkMap[lessonId] = checked
+    ? {
+        checked: true,
+        source: source === "quiz" ? "퀴즈 통과" : "직접 체크",
+        updatedAt: formatNowTimestampKst()
+      }
+    : {
+        checked: false,
+        source: "",
+        updatedAt: ""
+      };
+  saveState();
+  renderHeaderAndNav();
+  renderUnitBanner();
+  renderQuizHomeworkBar();
+
+  if (!state.syncUrl) {
+    state.pendingLessonOps.delete(lessonId);
+    return;
+  }
+
+  state.syncStatus = "syncing";
+  state.syncMessage = "";
+  renderSyncBar();
+
+  try {
+    const data = await postRemoteAction(state.syncUrl, {
+      action: "set",
+      lessonId,
+      checked: Boolean(checked),
+      source
+    });
+    if (state.pendingLessonOps.get(lessonId) === opToken) {
+      state.pendingLessonOps.delete(lessonId);
+      applyRemoteLessons(data.lessons);
+      state.syncStatus = "synced";
+      state.syncMessage = "";
+      state.lastSyncedAt = formatNowTimeShort();
+      renderSyncBar();
+      renderHeaderAndNav();
+      renderUnitBanner();
+      renderQuizHomeworkBar();
+    }
+  } catch {
+    if (state.pendingLessonOps.get(lessonId) === opToken) {
+      state.pendingLessonOps.delete(lessonId);
+      state.syncStatus = "error";
+      state.syncMessage = "구글 시트 저장에 실패했어요. 잠시 후 새로고침을 눌러 확인해 주세요.";
+      renderSyncBar();
+    }
+  }
+}
+
+function setLessonHomework(lessonId, checked, source = "manual") {
+  return pushHomeworkToRemote(lessonId, checked, source);
+}
+
 // Rendering
 function renderHeaderAndNav() {
   const totalItems = getAllItemsCount();
@@ -345,20 +705,34 @@ function renderHeaderAndNav() {
   els.totalMasteredText.textContent = `${totalMastered} / ${totalItems}`;
   els.totalProgressFill.style.width = `${totalPct}%`;
 
+  const totalHwChecked = getHomeworkCheckedCount();
+  const totalHwPct = LESSONS.length > 0 ? Math.round((totalHwChecked / LESSONS.length) * 100) : 0;
+  if (els.totalHomeworkText) {
+    els.totalHomeworkText.textContent = `${totalHwChecked} / ${LESSONS.length}`;
+  }
+  if (els.totalHomeworkFill) {
+    els.totalHomeworkFill.style.width = `${totalHwPct}%`;
+  }
+
   els.btnRateSlow.classList.toggle("is-active", state.rate === 0.75);
   els.btnRateNormal.classList.toggle("is-active", state.rate === 1);
   els.toggleRepeat.checked = state.repeatTwice;
 
+  renderSyncBar();
+
   els.lessonNav.innerHTML = "";
   LESSONS.forEach((lesson) => {
     const masteredInLesson = lesson.items.filter((item) => state.masteredSet.has(item.id)).length;
-    const isCompleted = masteredInLesson === lesson.items.length || state.quizPassedSet.has(lesson.id);
+    const hwDone = isHomeworkChecked(lesson.id);
 
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "lesson-btn";
     if (lesson.id === state.activeLessonId) {
       btn.classList.add("is-active");
+    }
+    if (hwDone) {
+      btn.classList.add("is-homework-done");
     }
     btn.dataset.lessonId = lesson.id;
 
@@ -369,19 +743,25 @@ function renderHeaderAndNav() {
     num.className = "lesson-btn-num";
     num.textContent = `Lesson ${lesson.number}`;
 
+    const meta = document.createElement("span");
+    meta.className = "lesson-btn-meta";
+
     const rightMeta = document.createElement("span");
     rightMeta.className = "lesson-btn-count";
     rightMeta.textContent = `${masteredInLesson}/${lesson.items.length}`;
+    meta.append(rightMeta);
 
-    top.append(num);
-    if (isCompleted) {
-      const doneDot = document.createElement("span");
-      doneDot.className = "lesson-btn-done";
-      doneDot.title = "학습 완료";
-      top.append(doneDot);
-    } else {
-      top.append(rightMeta);
+    if (hwDone) {
+      const hwCheck = document.createElement("span");
+      hwCheck.className = "lesson-hw-check";
+      hwCheck.title = "숙제 확인 완료";
+      hwCheck.setAttribute("aria-label", "숙제 확인 완료");
+      hwCheck.innerHTML =
+        '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 8.4L6.4 11.6L12.8 4.8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      meta.append(hwCheck);
     }
+
+    top.append(num, meta);
 
     const title = document.createElement("span");
     title.className = "lesson-btn-title";
@@ -399,13 +779,48 @@ function renderUnitBanner() {
 
   const masteredInUnit = lesson.items.filter((item) => state.masteredSet.has(item.id)).length;
   const pct = Math.round((masteredInUnit / lesson.items.length) * 100);
+  const hwEntry = getHomeworkEntry(lesson.id);
 
   els.unitNumberTag.textContent = `Lesson ${lesson.number}`;
-  els.unitStampBadge.hidden = !state.quizPassedSet.has(lesson.id);
+  els.btnToggleHomework.classList.toggle("is-checked", hwEntry.checked);
+  els.btnToggleHomework.setAttribute("aria-checked", String(hwEntry.checked));
+  els.unitHwLabel.textContent = hwEntry.checked ? "숙제 확인 완료" : "숙제 확인 체크";
+
+  if (hwEntry.checked && (hwEntry.source || hwEntry.updatedAt)) {
+    const parts = [hwEntry.source, hwEntry.updatedAt].filter(Boolean);
+    els.unitHwMeta.hidden = false;
+    els.unitHwMeta.textContent = parts.join(" · ");
+  } else {
+    els.unitHwMeta.hidden = true;
+    els.unitHwMeta.textContent = "";
+  }
+
   els.unitTitleEn.textContent = lesson.titleEn;
   els.unitSubtitle.textContent = `${lesson.titleKo} · ${lesson.topic}`;
   els.unitProgressText.textContent = `${masteredInUnit} / ${lesson.items.length}`;
   els.unitProgressFill.style.width = `${pct}%`;
+}
+
+function renderQuizHomeworkBar() {
+  if (!els.btnQuizToggleHomework) return;
+  const lesson = getActiveLesson();
+  const hwEntry = getHomeworkEntry(lesson.id);
+
+  els.btnQuizToggleHomework.classList.toggle("is-checked", hwEntry.checked);
+  els.btnQuizToggleHomework.setAttribute("aria-checked", String(hwEntry.checked));
+  els.quizHwBtnLabel.textContent = hwEntry.checked ? "숙제 확인 완료" : "숙제 확인 체크";
+
+  if (hwEntry.checked) {
+    els.quizHwTitle.textContent = `Lesson ${lesson.number} 숙제 확인 완료`;
+    const meta = [hwEntry.source, hwEntry.updatedAt].filter(Boolean).join(" · ");
+    els.quizHwDesc.textContent = meta
+      ? `${meta} · 다시 누르면 체크를 해제할 수 있어요.`
+      : "체크가 완료되었어요. 다시 누르면 체크를 해제할 수 있어요.";
+  } else {
+    els.quizHwTitle.textContent = `Lesson ${lesson.number} 숙제 확인`;
+    els.quizHwDesc.textContent =
+      "5문제 이상 맞히면 자동 체크되며, 직접 체크하거나 해제할 수도 있어요.";
+  }
 }
 
 function renderModeTabs() {
@@ -637,7 +1052,8 @@ function buildQuizForLesson(lesson) {
     index: 0,
     score: 0,
     selectedOptionId: null,
-    finished: false
+    finished: false,
+    passRecorded: false
   };
 }
 
@@ -646,6 +1062,8 @@ function renderQuizPanel() {
   if (!state.quiz || state.quiz.lessonId !== lesson.id) {
     state.quiz = buildQuizForLesson(lesson);
   }
+
+  renderQuizHomeworkBar();
 
   const quiz = state.quiz;
   els.quizBox.innerHTML = "";
@@ -656,20 +1074,20 @@ function renderQuizPanel() {
 
     const passed = quiz.score >= 5;
     if (passed) {
-      state.quizPassedSet.add(lesson.id);
-      saveState();
-      renderHeaderAndNav();
-      renderUnitBanner();
+      if (!quiz.passRecorded) {
+        quiz.passRecorded = true;
+        setLessonHomework(lesson.id, true, "quiz");
+      }
 
       const stampBadge = document.createElement("div");
       stampBadge.className = "quiz-stamp-earned";
-      stampBadge.textContent = "참 잘했어요! 숙제 완료 도장";
+      stampBadge.textContent = "참 잘했어요! 숙제 확인 체크 완료";
       result.append(stampBadge);
     }
 
     const title = document.createElement("h3");
     title.textContent = passed
-      ? `축하해요, 찬하! ${quiz.score} / ${quiz.questions.length}점 — 숙제 완료 도장 획득!`
+      ? `축하해요, 찬하! ${quiz.score} / ${quiz.questions.length}점 — 숙제 확인 체크 완료!`
       : `이번 점수는 ${quiz.score} / ${quiz.questions.length}점이에요.`;
 
     const desc = document.createElement("p");
@@ -854,12 +1272,80 @@ function renderQuizPanel() {
 function renderAll() {
   renderHeaderAndNav();
   renderUnitBanner();
+  renderQuizHomeworkBar();
   renderModeTabs();
   renderFlashcards();
   renderListPanel();
   if (state.activeMode === "quiz") {
     renderQuizPanel();
   }
+}
+
+// Sync Modal & Polling
+function setSyncModalFeedback(message, tone = "info") {
+  if (!els.syncModalFeedback) return;
+  if (!message) {
+    els.syncModalFeedback.hidden = true;
+    els.syncModalFeedback.textContent = "";
+    els.syncModalFeedback.classList.remove("is-success", "is-error", "is-info");
+    return;
+  }
+  els.syncModalFeedback.hidden = false;
+  els.syncModalFeedback.textContent = message;
+  els.syncModalFeedback.classList.remove("is-success", "is-error", "is-info");
+  els.syncModalFeedback.classList.add(`is-${tone}`);
+}
+
+function renderSyncModalState() {
+  if (!els.syncShareBox || !els.inputSyncUrl) return;
+  els.inputSyncUrl.value = state.syncUrl || "";
+  if (state.syncUrl) {
+    els.syncShareBox.hidden = false;
+    els.inputShareLink.value = buildShareLink(state.syncUrl);
+  } else {
+    els.syncShareBox.hidden = true;
+    els.inputShareLink.value = "";
+  }
+}
+
+function openSyncModal() {
+  if (!els.syncModalBackdrop) return;
+  setSyncModalFeedback("");
+  renderSyncModalState();
+  els.syncModalBackdrop.hidden = false;
+  els.inputSyncUrl.focus();
+}
+
+function closeSyncModal() {
+  if (!els.syncModalBackdrop) return;
+  els.syncModalBackdrop.hidden = true;
+}
+
+function stopSyncPolling() {
+  if (state.pollTimerId !== null) {
+    window.clearInterval(state.pollTimerId);
+    state.pollTimerId = null;
+  }
+}
+
+function startSyncPolling() {
+  stopSyncPolling();
+  if (!state.syncUrl) return;
+  state.pollTimerId = window.setInterval(() => {
+    if (!state.syncUrl) return;
+    if (document.visibilityState !== "visible") return;
+    if (state.pendingLessonOps.size > 0) return;
+    pullHomeworkFromRemote({ silent: true });
+  }, 15000);
+}
+
+function triggerVisibilityPull() {
+  if (!state.syncUrl) return;
+  if (state.pendingLessonOps.size > 0) return;
+  const now = Date.now();
+  if (now - state.lastVisibilityPullAt < 2500) return;
+  state.lastVisibilityPullAt = now;
+  pullHomeworkFromRemote({ silent: true });
 }
 
 // Actions
@@ -950,6 +1436,12 @@ function toggleMasteredFromList(itemId) {
   renderListPanel();
 }
 
+function toggleActiveLessonHomework() {
+  const lesson = getActiveLesson();
+  const nextChecked = !isHomeworkChecked(lesson.id);
+  setLessonHomework(lesson.id, nextChecked, "manual");
+}
+
 // Event Listeners
 els.btnRateSlow.addEventListener("click", () => {
   state.rate = 0.75;
@@ -962,6 +1454,134 @@ els.btnRateNormal.addEventListener("click", () => {
   saveState();
   renderHeaderAndNav();
 });
+
+if (els.btnToggleHomework) {
+  els.btnToggleHomework.addEventListener("click", toggleActiveLessonHomework);
+}
+
+if (els.btnQuizToggleHomework) {
+  els.btnQuizToggleHomework.addEventListener("click", toggleActiveLessonHomework);
+}
+
+if (els.btnSyncNow) {
+  els.btnSyncNow.addEventListener("click", () => {
+    pullHomeworkFromRemote({ silent: false });
+  });
+}
+
+if (els.btnOpenSyncModal) {
+  els.btnOpenSyncModal.addEventListener("click", openSyncModal);
+}
+
+if (els.btnCloseSyncModal) {
+  els.btnCloseSyncModal.addEventListener("click", closeSyncModal);
+}
+
+if (els.syncModalBackdrop) {
+  els.syncModalBackdrop.addEventListener("click", (event) => {
+    if (event.target === els.syncModalBackdrop) {
+      closeSyncModal();
+    }
+  });
+}
+
+if (els.btnSaveSyncUrl) {
+  els.btnSaveSyncUrl.addEventListener("click", async () => {
+    const validUrl = validateSyncUrl(els.inputSyncUrl.value);
+    if (!validUrl) {
+      setSyncModalFeedback(
+        "올바른 http:// 또는 https:// Apps Script 웹 앱 주소를 입력해 주세요.",
+        "error"
+      );
+      return;
+    }
+
+    els.btnSaveSyncUrl.disabled = true;
+    setSyncModalFeedback("구글 시트 연결을 확인하고 있어요...", "info");
+
+    try {
+      let data = await fetchRemoteState(validUrl);
+      const localCheckedToMerge = LESSONS.filter(
+        (lesson) =>
+          isHomeworkChecked(lesson.id) &&
+          !(data.lessons[lesson.id] && data.lessons[lesson.id].checked)
+      ).map((lesson) => lesson.id);
+
+      if (localCheckedToMerge.length > 0) {
+        data = await postRemoteAction(validUrl, {
+          action: "merge_checked",
+          lessonIds: localCheckedToMerge
+        });
+      }
+
+      state.syncUrl = validUrl;
+      saveSyncUrl(validUrl);
+      applyRemoteLessons(data.lessons);
+      state.syncStatus = "synced";
+      state.syncMessage = "";
+      state.lastSyncedAt = formatNowTimeShort();
+
+      renderSyncModalState();
+      renderAll();
+      startSyncPolling();
+      setSyncModalFeedback(
+        "연결 완료! 이제 찬하와 부모님 기기에서 숙제 확인 체크가 함께 보입니다.",
+        "success"
+      );
+    } catch {
+      setSyncModalFeedback(
+        "연결에 실패했어요. 웹 앱 배포 시 '액세스: 모든 사용자'와 /exec 주소를 확인해 주세요.",
+        "error"
+      );
+    } finally {
+      els.btnSaveSyncUrl.disabled = false;
+    }
+  });
+}
+
+if (els.btnCopyShareLink) {
+  els.btnCopyShareLink.addEventListener("click", async () => {
+    const shareLink = els.inputShareLink.value;
+    if (!shareLink) return;
+    let copied = false;
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        await navigator.clipboard.writeText(shareLink);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+    if (!copied) {
+      els.inputShareLink.select();
+      try {
+        copied = document.execCommand("copy");
+      } catch {
+        copied = false;
+      }
+    }
+    setSyncModalFeedback(
+      copied
+        ? "연결 링크를 복사했어요! 찬하 기기나 부모님 폰에서 이 링크를 열면 바로 연결됩니다."
+        : "아래 링크를 길게 눌러 전체 복사해 주세요.",
+      copied ? "success" : "info"
+    );
+  });
+}
+
+if (els.btnDisconnectSync) {
+  els.btnDisconnectSync.addEventListener("click", () => {
+    state.syncUrl = "";
+    state.syncStatus = "disconnected";
+    state.syncMessage = "";
+    state.lastSyncedAt = "";
+    saveSyncUrl("");
+    stopSyncPolling();
+    renderSyncModalState();
+    renderSyncBar();
+    setSyncModalFeedback("구글 시트 연결을 해제했어요. 이 기기에만 저장됩니다.", "info");
+  });
+}
 
 els.btnResetUnit.addEventListener("click", () => {
   if (!state.resetArmed) {
@@ -981,10 +1601,10 @@ els.btnResetUnit.addEventListener("click", () => {
     state.masteredSet.delete(item.id);
     state.reviewSet.delete(item.id);
   });
-  state.quizPassedSet.delete(lesson.id);
   state.quiz = null;
   resetCardOrderForLesson(false);
   saveState();
+  setLessonHomework(lesson.id, false, "manual");
   renderAll();
 });
 
@@ -1061,6 +1681,12 @@ els.toggleRepeat.addEventListener("change", () => {
 });
 
 document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && els.syncModalBackdrop && !els.syncModalBackdrop.hidden) {
+    closeSyncModal();
+    return;
+  }
+
+  if (els.syncModalBackdrop && !els.syncModalBackdrop.hidden) return;
   if (state.activeMode !== "flashcards") return;
   const tag = event.target && event.target.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
@@ -1086,6 +1712,19 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    triggerVisibilityPull();
+  }
+});
+
+window.addEventListener("focus", triggerVisibilityPull);
+
 // Initialize
 resetCardOrderForLesson(false);
 renderAll();
+if (state.syncUrl) {
+  pullHomeworkFromRemote({ silent: false });
+  startSyncPolling();
+}
+

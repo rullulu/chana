@@ -112,8 +112,9 @@ button:focus-visible,
   gap: 16px;
 }
 
-.mastery-summary {
-  min-width: 170px;
+.mastery-summary,
+.homework-summary {
+  min-width: 138px;
 }
 
 .mastery-text {
@@ -146,6 +147,10 @@ button:focus-visible,
   background: var(--unit-accent);
   border-radius: 999px;
   transition: width 260ms ease, background-color 220ms ease;
+}
+
+.progress-fill.is-success {
+  background: var(--success);
 }
 
 .speed-control {
@@ -184,6 +189,85 @@ button:focus-visible,
   background: var(--bg-surface);
   color: var(--ink-primary);
   box-shadow: 0 1px 3px hsla(220, 25%, 15%, 0.12);
+}
+
+/* Sync Bar */
+.sync-bar {
+  margin-top: 10px;
+  padding: 10px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-line);
+  border-radius: var(--radius-md);
+}
+
+.sync-status-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 0.84rem;
+  color: var(--ink-secondary);
+  font-weight: 500;
+}
+
+.sync-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.sync-dot.is-synced {
+  background: var(--success);
+}
+
+.sync-dot.is-syncing {
+  background: var(--warn);
+  animation: speakPulse 1s ease-in-out infinite;
+}
+
+.sync-dot.is-error {
+  background: var(--danger);
+}
+
+.sync-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sync-action-btn {
+  min-height: 34px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-line);
+  background: var(--bg-paper);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.sync-action-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
+}
+
+.sync-action-btn.is-primary {
+  border-color: var(--unit-accent);
+  color: var(--unit-accent-ink);
+  background: var(--unit-accent-soft);
+}
+
+.sync-action-btn.is-primary:hover {
+  background: var(--unit-accent);
+  color: #fff;
 }
 
 .tts-notice {
@@ -231,6 +315,11 @@ button:focus-visible,
   border-color: var(--unit-accent);
 }
 
+.lesson-btn.is-homework-done:not(.is-active) {
+  background: var(--success-soft);
+  border-color: hsl(152, 42%, 72%);
+}
+
 .lesson-btn-top {
   width: 100%;
   display: flex;
@@ -250,6 +339,12 @@ button:focus-visible,
   color: var(--unit-accent-ink);
 }
 
+.lesson-btn-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
 .lesson-btn-count {
   font-family: var(--font-en);
   font-size: 0.75rem;
@@ -264,13 +359,21 @@ button:focus-visible,
   line-height: 1.25;
 }
 
-.lesson-btn-done {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
+.lesson-hw-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   background: var(--success);
+  color: #fff;
   flex-shrink: 0;
+}
+
+.lesson-hw-check svg {
+  width: 12px;
+  height: 12px;
 }
 
 /* Workspace */
@@ -296,9 +399,10 @@ button:focus-visible,
 
 .unit-kicker-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
 
 .unit-number-tag {
@@ -308,13 +412,61 @@ button:focus-visible,
   color: var(--unit-accent-ink);
 }
 
-.unit-stamp-badge {
-  padding: 2px 9px;
+/* Unified Homework Check Button */
+.hw-check-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 14px;
   border-radius: 999px;
-  background: var(--success-soft);
-  color: var(--success);
-  font-size: 0.76rem;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 0.86rem;
   font-weight: 700;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.hw-check-btn:hover {
+  border-color: var(--success);
+}
+
+.hw-checkbox-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 2px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: transparent;
+  flex-shrink: 0;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.hw-check-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.hw-check-btn.is-checked {
+  background: var(--success-soft);
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.hw-check-btn.is-checked .hw-checkbox-box {
+  background: var(--success);
+  border-color: var(--success);
+  color: #fff;
+}
+
+.unit-hw-meta {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--success);
 }
 
 .unit-title-en {
@@ -994,7 +1146,39 @@ button:focus-visible,
   color: var(--success);
 }
 
-/* Homework Check Quiz */
+/* Homework Check Bar & Quiz */
+.quiz-hw-bar {
+  max-width: 640px;
+  margin: 0 auto 14px;
+  padding: 14px 18px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--bg-paper);
+  border: 1px solid var(--border-line);
+  border-radius: var(--radius-md);
+}
+
+.quiz-hw-info {
+  flex: 1;
+  min-width: 200px;
+}
+
+.quiz-hw-title {
+  display: block;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.quiz-hw-desc {
+  margin: 2px 0 0;
+  font-size: 0.83rem;
+  color: var(--ink-secondary);
+}
+
 .quiz-box {
   max-width: 640px;
   margin: 0 auto;
@@ -1211,6 +1395,232 @@ button:focus-visible,
   color: var(--ink-muted);
 }
 
+/* Sync Settings Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: hsla(220, 30%, 14%, 0.45);
+}
+
+.sync-modal-card {
+  width: 100%;
+  max-width: 560px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  padding: 22px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.sync-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.sync-modal-header h2 {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.modal-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border-line);
+  border-radius: 50%;
+  background: var(--bg-paper);
+  font-size: 1.35rem;
+  line-height: 1;
+  color: var(--ink-secondary);
+}
+
+.modal-close-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
+}
+
+.sync-modal-desc {
+  margin: 0 0 16px;
+  font-size: 0.9rem;
+  color: var(--ink-secondary);
+}
+
+.sync-form-group {
+  margin-bottom: 12px;
+}
+
+.sync-input-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.sync-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sync-url-input {
+  flex: 1;
+  min-width: 200px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-paper);
+  font-family: var(--font-en);
+  font-size: 0.86rem;
+  color: var(--ink-primary);
+}
+
+.sync-url-input:focus {
+  outline: 3px solid var(--unit-accent-soft);
+  border-color: var(--unit-accent);
+}
+
+.sync-primary-btn,
+.sync-secondary-btn {
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: var(--radius-sm);
+  font-size: 0.88rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sync-primary-btn {
+  border: none;
+  background: var(--unit-accent);
+  color: #fff;
+}
+
+.sync-primary-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.sync-secondary-btn {
+  border: 1px solid var(--unit-accent);
+  background: var(--unit-accent-soft);
+  color: var(--unit-accent-ink);
+}
+
+.sync-secondary-btn:hover {
+  background: var(--unit-accent);
+  color: #fff;
+}
+
+.sync-modal-feedback {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.sync-modal-feedback.is-success {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.sync-modal-feedback.is-error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.sync-modal-feedback.is-info {
+  background: var(--unit-accent-soft);
+  color: var(--unit-accent-ink);
+}
+
+.sync-share-box {
+  margin-top: 14px;
+  padding: 14px;
+  background: var(--bg-paper);
+  border: 1px solid var(--border-line);
+  border-radius: var(--radius-md);
+}
+
+.sync-share-title {
+  margin: 0 0 4px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.sync-share-desc {
+  margin: 0 0 10px;
+  font-size: 0.82rem;
+  color: var(--ink-secondary);
+}
+
+.sync-share-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+.sync-disconnect-btn {
+  min-height: 36px;
+  padding: 4px 10px;
+  border: none;
+  background: transparent;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--danger);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.sync-help-details {
+  margin-top: 16px;
+  padding: 12px 14px;
+  background: var(--bg-paper);
+  border: 1px solid var(--border-line);
+  border-radius: var(--radius-md);
+  font-size: 0.84rem;
+  color: var(--ink-secondary);
+}
+
+.sync-help-details summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.sync-help-steps {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sync-help-steps code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-subtle);
+  font-size: 0.8rem;
+  color: var(--ink-primary);
+}
+
 @keyframes speakPulse {
   0%,
   100% {
@@ -1243,8 +1653,44 @@ button:focus-visible,
     justify-content: space-between;
   }
 
+  .mastery-summary,
+  .homework-summary {
+    flex: 1 1 130px;
+  }
+
+  .sync-bar {
+    padding: 10px 12px;
+  }
+
+  .sync-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
   .lesson-nav {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .quiz-hw-bar {
+    padding: 14px;
+  }
+
+  .quiz-hw-bar .hw-check-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .sync-modal-card {
+    padding: 18px 14px;
+  }
+
+  .sync-form-row {
+    flex-direction: column;
+  }
+
+  .sync-url-input {
+    width: 100%;
+    min-width: 0;
   }
 
   .flashcard {
@@ -1293,7 +1739,8 @@ button:focus-visible,
   .speak-pill-btn.is-speaking,
   .mini-speak-btn.is-speaking,
   .row-speak-btn.is-speaking,
-  .quiz-listen-btn.is-speaking {
+  .quiz-listen-btn.is-speaking,
+  .sync-dot.is-syncing {
     animation: none;
   }
 }

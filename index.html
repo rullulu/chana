@@ -41,6 +41,16 @@
             </div>
           </div>
 
+          <div class="homework-summary" aria-live="polite">
+            <div class="mastery-text">
+              <span>숙제 체크</span>
+              <strong id="total-homework-text">0 / 6</strong>
+            </div>
+            <div class="progress-track" aria-hidden="true">
+              <div class="progress-fill is-success" id="total-homework-fill"></div>
+            </div>
+          </div>
+
           <div class="speed-control" role="group" aria-label="발음 듣기 속도">
             <span class="speed-label">발음 속도</span>
             <div class="speed-buttons">
@@ -52,6 +62,17 @@
               </button>
             </div>
           </div>
+        </div>
+      </div>
+
+      <div class="sync-bar" id="sync-bar">
+        <div class="sync-status-group" aria-live="polite">
+          <span class="sync-dot" id="sync-dot" aria-hidden="true"></span>
+          <span class="sync-status-text" id="sync-status-text">구글 시트 미연결 · 이 기기에만 저장 중</span>
+        </div>
+        <div class="sync-actions">
+          <button type="button" class="sync-action-btn" id="btn-sync-now" hidden>새로고침</button>
+          <button type="button" class="sync-action-btn is-primary" id="btn-open-sync-modal">동기화 설정</button>
         </div>
       </div>
 
@@ -67,7 +88,28 @@
         <div class="unit-banner-info">
           <div class="unit-kicker-row">
             <span class="unit-number-tag" id="unit-number-tag">Lesson 1</span>
-            <span class="unit-stamp-badge" id="unit-stamp-badge" hidden>숙제 완료 도장</span>
+            <button
+              type="button"
+              class="hw-check-btn"
+              id="btn-toggle-homework"
+              role="checkbox"
+              aria-checked="false"
+            >
+              <span class="hw-checkbox-box" aria-hidden="true">
+                <svg class="hw-check-icon" viewBox="0 0 16 16">
+                  <path
+                    d="M3.2 8.4L6.4 11.6L12.8 4.8"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.4"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </span>
+              <span id="unit-hw-label">숙제 확인 체크</span>
+            </button>
+            <span class="unit-hw-meta" id="unit-hw-meta" hidden></span>
           </div>
           <h2 id="unit-title-en" class="unit-title-en">Hello, I'm Chanha!</h2>
           <p id="unit-subtitle" class="unit-subtitle">인사와 자기소개 · 만나고 헤어질 때 인사하고 내 이름 소개하기</p>
@@ -311,13 +353,126 @@
         aria-labelledby="tab-quiz"
         hidden
       >
+        <div class="quiz-hw-bar" id="quiz-hw-bar">
+          <div class="quiz-hw-info">
+            <strong class="quiz-hw-title" id="quiz-hw-title">이 단원 숙제 확인</strong>
+            <p class="quiz-hw-desc" id="quiz-hw-desc">
+              5문제 이상 맞히면 자동 체크되며, 직접 체크하거나 해제할 수도 있어요.
+            </p>
+          </div>
+          <button
+            type="button"
+            class="hw-check-btn"
+            id="btn-quiz-toggle-homework"
+            role="checkbox"
+            aria-checked="false"
+          >
+            <span class="hw-checkbox-box" aria-hidden="true">
+              <svg class="hw-check-icon" viewBox="0 0 16 16">
+                <path
+                  d="M3.2 8.4L6.4 11.6L12.8 4.8"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.4"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </span>
+            <span id="quiz-hw-btn-label">숙제 확인 체크</span>
+          </button>
+        </div>
         <div class="quiz-box" id="quiz-box"></div>
       </section>
     </main>
 
     <footer class="site-footer">
-      <p>찬하의 학습 기록은 이 기기의 브라우저에 자동 저장됩니다.</p>
+      <p>학습 기록은 이 기기에 자동 저장되며, 구글 시트를 연결하면 찬하와 부모님 기기에서 숙제 체크가 함께 동기화됩니다.</p>
     </footer>
+
+    <!-- 구글 시트 동기화 설정 모달 -->
+    <div
+      id="sync-modal-backdrop"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="sync-modal-title"
+      hidden
+    >
+      <div class="sync-modal-card">
+        <div class="sync-modal-header">
+          <h2 id="sync-modal-title">구글 시트 동기화 설정</h2>
+          <button
+            type="button"
+            class="modal-close-btn"
+            id="btn-close-sync-modal"
+            aria-label="설정 창 닫기"
+          >
+            ×
+          </button>
+        </div>
+
+        <p class="sync-modal-desc">
+          구글 시트(Apps Script) 웹 앱 주소를 한 번 연결하면 찬하 기기와 부모님 기기에서 숙제 확인 체크를 함께 보고 바로 체크·해제할 수 있어요.
+        </p>
+
+        <div class="sync-form-group">
+          <label for="input-sync-url" class="sync-input-label">Apps Script 웹 앱 주소 (URL)</label>
+          <div class="sync-form-row">
+            <input
+              type="url"
+              id="input-sync-url"
+              class="sync-url-input"
+              placeholder="https://script.google.com/macros/s/.../exec"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button type="button" class="sync-primary-btn" id="btn-save-sync-url">
+              연결 및 확인
+            </button>
+          </div>
+        </div>
+
+        <p id="sync-modal-feedback" class="sync-modal-feedback" aria-live="polite" hidden></p>
+
+        <div id="sync-share-box" class="sync-share-box" hidden>
+          <p class="sync-share-title">다른 기기(찬하 태블릿·부모님 폰)에 연결하기</p>
+          <p class="sync-share-desc">
+            아래 연결 링크를 카톡 등으로 보내 열기만 하면 주소를 따로 입력하지 않아도 자동으로 동기화됩니다.
+          </p>
+          <div class="sync-form-row">
+            <input
+              type="text"
+              id="input-share-link"
+              class="sync-url-input"
+              readonly
+              aria-label="다른 기기 연결용 공유 링크"
+            />
+            <button type="button" class="sync-secondary-btn" id="btn-copy-share-link">
+              아이 기기 연결 링크 복사
+            </button>
+          </div>
+          <div class="sync-share-footer">
+            <button type="button" class="sync-disconnect-btn" id="btn-disconnect-sync">
+              연결 해제
+            </button>
+          </div>
+        </div>
+
+        <details class="sync-help-details">
+          <summary>구글 시트 연결 방법 (처음 1번만 설정 · 약 2분)</summary>
+          <ol class="sync-help-steps">
+            <li>구글 드라이브에서 새 스프레드시트를 만듭니다.</li>
+            <li>상단 메뉴에서 <strong>확장 프로그램 → Apps Script</strong>를 엽니다.</li>
+            <li>저장소의 <code>apps-script/Code.gs</code> 코드를 붙여 넣고 저장합니다.</li>
+            <li>
+              오른쪽 위 <strong>배포 → 새 배포 → 유형: 웹 앱</strong>을 선택하고,
+              <strong>다음 사용자 권한으로 실행: 나</strong>, <strong>액세스 권한이 있는 사용자: 모든 사용자</strong>로 설정해 배포한 뒤 생성된 <code>/exec</code> 주소를 위에 붙여 넣으세요.
+            </li>
+          </ol>
+        </details>
+      </div>
+    </div>
   </div>
 
   <script type="module" src="./app.js"></script>
