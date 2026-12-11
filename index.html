@@ -49,6 +49,7 @@
             <div class="progress-track" aria-hidden="true">
               <div class="progress-fill is-success" id="total-homework-fill"></div>
             </div>
+            <p class="homework-score-summary" id="total-quiz-score-text" hidden></p>
           </div>
 
           <div class="speed-control" role="group" aria-label="발음 듣기 속도">
@@ -355,7 +356,10 @@
       >
         <div class="quiz-hw-bar" id="quiz-hw-bar">
           <div class="quiz-hw-info">
-            <strong class="quiz-hw-title" id="quiz-hw-title">이 단원 숙제 확인</strong>
+            <div class="quiz-hw-title-row">
+              <strong class="quiz-hw-title" id="quiz-hw-title">이 단원 숙제 확인</strong>
+              <span class="quiz-hw-score-badge" id="quiz-hw-score-badge" hidden></span>
+            </div>
             <p class="quiz-hw-desc" id="quiz-hw-desc">
               5문제 이상 맞히면 자동 체크되며, 직접 체크하거나 해제할 수도 있어요.
             </p>
@@ -387,7 +391,7 @@
     </main>
 
     <footer class="site-footer">
-      <p>학습 기록은 이 기기에 자동 저장되며, Firebase를 연결하면 찬하와 부모님 기기에서 숙제 체크가 실시간으로 함께 보입니다.</p>
+      <p>학습 기록은 이 기기에 자동 저장되며, Firebase를 연결하면 찬하와 부모님 기기에서 숙제 확인 체크와 맞힌 개수가 실시간으로 함께 보입니다.</p>
     </footer>
 
     <!-- Firebase 실시간 동기화 설정 모달 -->
@@ -413,7 +417,7 @@
         </div>
 
         <p class="sync-modal-desc">
-          Firebase Realtime Database 주소를 한 번 연결하면 찬하 기기와 부모님 기기에서 숙제 확인 체크가 새로고침 없이 실시간으로 함께 보입니다.
+          Firebase Realtime Database 주소를 한 번 연결하면 찬하 기기와 부모님 기기에서 숙제 확인 체크와 퀴즈 맞힌 개수가 새로고침 없이 실시간으로 함께 보입니다.
         </p>
 
         <div class="sync-form-group">

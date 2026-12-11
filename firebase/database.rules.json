@@ -7,7 +7,7 @@
         ".read": true,
         "$lessonId": {
           ".write": "$lessonId === 'lesson-1' || $lessonId === 'lesson-2' || $lessonId === 'lesson-3' || $lessonId === 'lesson-4' || $lessonId === 'lesson-5' || $lessonId === 'lesson-6'",
-          ".validate": "newData.hasChildren(['checked']) && newData.child('checked').isBoolean() && (!newData.hasChild('source') || (newData.child('source').isString() && newData.child('source').val().length <= 40)) && (!newData.hasChild('updatedAt') || (newData.child('updatedAt').isString() && newData.child('updatedAt').val().length <= 40))"
+          ".validate": "newData.hasChildren(['checked']) && newData.child('checked').isBoolean() && (!newData.hasChild('source') || (newData.child('source').isString() && newData.child('source').val().length <= 40)) && (!newData.hasChild('updatedAt') || (newData.child('updatedAt').isString() && newData.child('updatedAt').val().length <= 40)) && (!newData.hasChild('lastScore') || (newData.child('lastScore').isNumber() && newData.child('lastScore').val() >= 0 && newData.child('lastScore').val() <= 20)) && (!newData.hasChild('bestScore') || (newData.child('bestScore').isNumber() && newData.child('bestScore').val() >= 0 && newData.child('bestScore').val() <= 20)) && (!newData.hasChild('totalQuestions') || (newData.child('totalQuestions').isNumber() && newData.child('totalQuestions').val() >= 0 && newData.child('totalQuestions').val() <= 20))"
         }
       }
     }
