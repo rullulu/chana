@@ -407,6 +407,111 @@ button:focus-visible,
   height: 12px;
 }
 
+/* Final Comprehensive Exam Banner */
+.exam-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 15px 18px;
+  margin-bottom: 18px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-soft);
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.exam-banner.is-unlocked {
+  background: var(--success-soft);
+  border-color: hsl(152, 46%, 68%);
+}
+
+.exam-banner-info {
+  flex: 1;
+  min-width: 220px;
+}
+
+.exam-banner-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.exam-kicker {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.exam-banner.is-unlocked .exam-kicker {
+  color: var(--success);
+}
+
+.exam-score-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-family: var(--font-en);
+  font-size: 0.76rem;
+  font-weight: 700;
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.exam-score-pill.is-passed {
+  background: var(--bg-surface);
+  color: var(--success);
+  border: 1px solid hsl(152, 46%, 68%);
+}
+
+.exam-banner-title {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+  line-height: 1.3;
+}
+
+.exam-banner-desc {
+  margin: 3px 0 0;
+  font-size: 0.84rem;
+  color: var(--ink-secondary);
+}
+
+.exam-banner-actions {
+  flex-shrink: 0;
+}
+
+.exam-start-btn {
+  min-height: 44px;
+  padding: 9px 18px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-paper);
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.exam-start-btn:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.exam-banner.is-unlocked .exam-start-btn:not(:disabled) {
+  border-color: var(--success);
+  background: var(--success);
+  color: #fff;
+}
+
+.exam-banner.is-unlocked .exam-start-btn:not(:disabled):hover {
+  background: hsl(152, 58%, 28%);
+}
+
 /* Workspace */
 .study-workspace {
   background: var(--bg-surface);
@@ -1686,6 +1791,72 @@ button:focus-visible,
   color: var(--ink-primary);
 }
 
+/* Comprehensive Exam Modal */
+.exam-modal-card {
+  width: 100%;
+  max-width: 640px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  padding: 22px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.exam-lock-box {
+  padding: 18px;
+  background: var(--bg-paper);
+  border: 1px solid var(--border-line);
+  border-radius: var(--radius-md);
+}
+
+.exam-lock-desc {
+  margin: 0 0 14px;
+  font-size: 0.92rem;
+  color: var(--ink-secondary);
+}
+
+.exam-prev-summary {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.exam-pass-input {
+  flex: 1;
+  min-width: 160px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  font-family: var(--font-en);
+  font-size: 1rem;
+  letter-spacing: 0.12em;
+  color: var(--ink-primary);
+}
+
+.exam-pass-input:focus {
+  outline: 3px solid var(--unit-accent-soft);
+  border-color: var(--unit-accent);
+}
+
+.exam-unit-tag {
+  display: inline-block;
+  margin: 0 0 8px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
 @keyframes speakPulse {
   0%,
   100% {
@@ -1736,6 +1907,15 @@ button:focus-visible,
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .exam-banner {
+    padding: 14px;
+  }
+
+  .exam-banner-actions,
+  .exam-start-btn {
+    width: 100%;
+  }
+
   .quiz-hw-bar {
     padding: 14px;
   }
@@ -1745,7 +1925,8 @@ button:focus-visible,
     justify-content: center;
   }
 
-  .sync-modal-card {
+  .sync-modal-card,
+  .exam-modal-card {
     padding: 18px 14px;
   }
 
@@ -1753,7 +1934,8 @@ button:focus-visible,
     flex-direction: column;
   }
 
-  .sync-url-input {
+  .sync-url-input,
+  .exam-pass-input {
     width: 100%;
     min-width: 0;
   }

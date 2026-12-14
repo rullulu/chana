@@ -84,6 +84,24 @@
 
     <nav class="lesson-nav" id="lesson-nav" aria-label="단원 선택"></nav>
 
+    <section class="exam-banner" id="exam-banner" aria-labelledby="exam-banner-title">
+      <div class="exam-banner-info">
+        <div class="exam-banner-top">
+          <span class="exam-kicker" id="exam-kicker">6단원 완료 종합 시험</span>
+          <span class="exam-score-pill" id="exam-score-pill" hidden></span>
+        </div>
+        <h2 class="exam-banner-title" id="exam-banner-title">6단원 숙제를 모두 완료하면 종합 시험을 볼 수 있어요</h2>
+        <p class="exam-banner-desc" id="exam-banner-desc">
+          현재 0 / 6 단원 완료 · 모든 단원에 숙제 확인 체크(✓)가 되면 비밀번호를 입력해 응시할 수 있어요.
+        </p>
+      </div>
+      <div class="exam-banner-actions">
+        <button type="button" class="exam-start-btn" id="btn-open-exam" disabled>
+          🔒 종합 시험 (잠김)
+        </button>
+      </div>
+    </section>
+
     <main class="study-workspace">
       <section class="unit-banner" aria-labelledby="unit-title-en">
         <div class="unit-banner-info">
@@ -476,6 +494,32 @@
             </li>
           </ol>
         </details>
+      </div>
+    </div>
+
+    <!-- 6단원 완료 종합 시험 모달 (비밀번호 보호) -->
+    <div
+      id="exam-modal-backdrop"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="exam-modal-title"
+      hidden
+    >
+      <div class="exam-modal-card">
+        <div class="sync-modal-header">
+          <h2 id="exam-modal-title">6단원 완료 종합 시험</h2>
+          <button
+            type="button"
+            class="modal-close-btn"
+            id="btn-close-exam-modal"
+            aria-label="종합 시험 창 닫기"
+          >
+            ×
+          </button>
+        </div>
+
+        <div id="exam-modal-body"></div>
       </div>
     </div>
   </div>
