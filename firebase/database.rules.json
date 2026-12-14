@@ -4,37 +4,7 @@
     ".write": false,
     "chana_eng3_s1": {
       ".read": true,
-      "homework": {
-        ".read": true,
-        "$lessonId": {
-          ".write": "$lessonId === 'lesson-1' || $lessonId === 'lesson-2' || $lessonId === 'lesson-3' || $lessonId === 'lesson-4' || $lessonId === 'lesson-5' || $lessonId === 'lesson-6'",
-          ".validate": "newData.hasChildren(['checked']) && newData.child('checked').isBoolean() && (!newData.hasChild('source') || (newData.child('source').isString() && newData.child('source').val().length <= 40)) && (!newData.hasChild('updatedAt') || (newData.child('updatedAt').isString() && newData.child('updatedAt').val().length <= 40)) && (!newData.hasChild('lastScore') || (newData.child('lastScore').isNumber() && newData.child('lastScore').val() >= 0 && newData.child('lastScore').val() <= 20)) && (!newData.hasChild('bestScore') || (newData.child('bestScore').isNumber() && newData.child('bestScore').val() >= 0 && newData.child('bestScore').val() <= 20)) && (!newData.hasChild('totalQuestions') || (newData.child('totalQuestions').isNumber() && newData.child('totalQuestions').val() >= 0 && newData.child('totalQuestions').val() <= 20))"
-        }
-      },
-      "exam": {
-        ".read": true,
-        ".write": true,
-        ".validate": "newData.hasChildren(['lastScore', 'totalQuestions']) && newData.child('lastScore').isNumber() && newData.child('lastScore').val() >= 0 && newData.child('lastScore').val() <= 20 && newData.child('totalQuestions').isNumber() && newData.child('totalQuestions').val() >= 1 && newData.child('totalQuestions').val() <= 20 && (!newData.hasChild('bestScore') || (newData.child('bestScore').isNumber() && newData.child('bestScore').val() >= 0 && newData.child('bestScore').val() <= 20)) && (!newData.hasChild('passed') || newData.child('passed').isBoolean()) && (!newData.hasChild('updatedAt') || (newData.child('updatedAt').isString() && newData.child('updatedAt').val().length <= 40))"
-      },
-      "homework_l2": {
-        ".read": true,
-        "$lessonId": {
-          ".write": "$lessonId === 'l2-lesson-1' || $lessonId === 'l2-lesson-2' || $lessonId === 'l2-lesson-3' || $lessonId === 'l2-lesson-4' || $lessonId === 'l2-lesson-5' || $lessonId === 'l2-lesson-6'",
-          ".validate": "newData.hasChildren(['checked']) && newData.child('checked').isBoolean() && (!newData.hasChild('source') || (newData.child('source').isString() && newData.child('source').val().length <= 40)) && (!newData.hasChild('updatedAt') || (newData.child('updatedAt').isString() && newData.child('updatedAt').val().length <= 40)) && (!newData.hasChild('lastScore') || (newData.child('lastScore').isNumber() && newData.child('lastScore').val() >= 0 && newData.child('lastScore').val() <= 20)) && (!newData.hasChild('bestScore') || (newData.child('bestScore').isNumber() && newData.child('bestScore').val() >= 0 && newData.child('bestScore').val() <= 20)) && (!newData.hasChild('totalQuestions') || (newData.child('totalQuestions').isNumber() && newData.child('totalQuestions').val() >= 0 && newData.child('totalQuestions').val() <= 20))"
-        }
-      },
-      "exam_l2": {
-        ".read": true,
-        ".write": true,
-        ".validate": "newData.hasChildren(['lastScore', 'totalQuestions']) && newData.child('lastScore').isNumber() && newData.child('lastScore').val() >= 0 && newData.child('lastScore').val() <= 20 && newData.child('totalQuestions').isNumber() && newData.child('totalQuestions').val() >= 1 && newData.child('totalQuestions').val() <= 20 && (!newData.hasChild('bestScore') || (newData.child('bestScore').isNumber() && newData.child('bestScore').val() >= 0 && newData.child('bestScore').val() <= 20)) && (!newData.hasChild('passed') || newData.child('passed').isBoolean()) && (!newData.hasChild('updatedAt') || (newData.child('updatedAt').isString() && newData.child('updatedAt').val().length <= 40))"
-      },
-      "cards": {
-        ".read": true,
-        "$cardId": {
-          ".write": "$cardId.matches(/^(l[1-6]-(e|w)[0-9]{1,2}|l2-l[1-6]-(e|w)[0-9]{1,2})$/)",
-          ".validate": "newData.isString() && (newData.val() === 'mastered' || newData.val() === 'review')"
-        }
-      }
+      ".write": true
     }
   }
 }

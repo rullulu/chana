@@ -27,6 +27,6 @@
 
 1. [Firebase 콘솔](https://console.firebase.google.com/)에서 프로젝트를 만듭니다(무료 Spark 플랜).
 2. 왼쪽 메뉴 **빌드 → Realtime Database → 데이터베이스 만들기**를 눌러 생성합니다(예: 싱가포르 리전).
-3. 웹 앱의 **Firebase 연결 / 연결 설정** 창에서 **최신 Firebase 규칙 복사** 버튼(또는 [`firebase/database.rules.json`](./firebase/database.rules.json) 내용)을 복사해 Firebase 콘솔 **규칙** 탭에 붙여 넣고 **게시**합니다(`chana_eng3_s1` 하위의 Level 1·2 `homework`, `exam`, `cards` 경로만 읽고 쓸 수 있는 규칙).
+3. 웹 앱의 **Firebase 연결 / 연결 설정** 창에서 **최신 Firebase 규칙 복사** 버튼(또는 [`firebase/database.rules.json`](./firebase/database.rules.json) 내용)을 복사해 Firebase 콘솔 **규칙** 탭에 붙여 넣고 **게시**합니다(`chana_eng3_s1` 하위를 모두 허용하므로 앞으로 새 레벨·기능이 추가돼도 규칙을 다시 수정할 필요가 없습니다).
 4. **데이터** 탭 상단에 표시된 DB 주소(예: `https://...-default-rtdb.asia-southeast1.firebasedatabase.app`)를 복사해 웹 앱의 **Firebase 연결** 창에 붙여 넣고 **연결 및 확인**을 누릅니다.
 5. 연결 완료 후 나타나는 **아이 기기 연결 링크 복사** 링크를 찬하 태블릿·부모님 폰에서 한 번 열면 주소 입력 없이 자동으로 실시간 동기화가 연결됩니다(주소창 `#sync=...`가 유지되므로 카카오톡 인앱 브라우저에서 Safari/Chrome으로 넘겨도 연결이 이어집니다).
