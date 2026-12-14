@@ -238,7 +238,8 @@ function loadState() {
   }
 }
 
-function normalizeFirebaseDbUrl(rawInput) {
+function normalizeFirebaseDbUrl(rawInput, depth = 0) {
+  if (depth > 2) return "";
   let candidate = String(rawInput || "").trim();
   if (!candidate) return "";
 
@@ -249,14 +250,43 @@ function normalizeFirebaseDbUrl(rawInput) {
     candidate = configMatch[1].trim();
   }
 
+  if (/^#?sync=/i.test(candidate)) {
+    const params = new URLSearchParams(candidate.replace(/^#/, ""));
+    const embedded = params.get("sync");
+    return embedded ? normalizeFirebaseDbUrl(embedded, depth + 1) : "";
+  }
+
+  if (/^https?%3A%2F%2F/i.test(candidate)) {
+    try {
+      candidate = decodeURIComponent(candidate).trim();
+    } catch {
+      // Keep original candidate if malformed
+    }
+  }
+
   try {
     const parsed = new URL(candidate);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       return "";
     }
+    const hashRaw = parsed.hash ? parsed.hash.slice(1) : "";
+    if (hashRaw) {
+      const hashParams = new URLSearchParams(hashRaw);
+      const fromHash = hashParams.get("sync");
+      if (fromHash) {
+        return normalizeFirebaseDbUrl(fromHash, depth + 1);
+      }
+    }
+    const fromSearch = parsed.searchParams.get("sync");
+    if (fromSearch) {
+      return normalizeFirebaseDbUrl(fromSearch, depth + 1);
+    }
+    if (/\.github\.io$/i.test(parsed.hostname)) {
+      return "";
+    }
     let cleanPath = parsed.pathname.replace(/\/+$/, "");
-    cleanPath = cleanPath.replace(/\/chana_eng3_s1(?:\/.*)?$/i, "");
     cleanPath = cleanPath.replace(/\.json$/i, "");
+    cleanPath = cleanPath.replace(/\/chana_eng3_s1(?:\/.*)?$/i, "");
     cleanPath = cleanPath.replace(/\/+$/, "");
     return `${parsed.origin}${cleanPath}`;
   } catch {
@@ -3795,12 +3825,13 @@ if (els.btnSaveSyncUrl) {
     const validUrl = normalizeFirebaseDbUrl(els.inputSyncUrl.value);
     if (!validUrl) {
       setSyncModalFeedback(
-        "올바른 Firebase Realtime Database 주소(https://...firebasedatabase.app)를 입력해 주세요.",
+        "올바른 Firebase Realtime Database 주소(https://...firebasedatabase.app 또는 연결 공유 링크)를 입력해 주세요.",
         "error"
       );
       return;
     }
 
+    els.inputSyncUrl.value = validUrl;
     els.btnSaveSyncUrl.disabled = true;
     setSyncModalFeedback("Firebase 연결을 확인하고 있어요...", "info");
 
