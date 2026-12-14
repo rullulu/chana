@@ -2234,6 +2234,58 @@ button:focus-visible,
   cursor: pointer;
 }
 
+/* IPA Phonetic Symbols (Key Words) */
+.card-phonetic,
+.card-phonetic-inline,
+.list-phonetic,
+.imagery-reveal-phonetic,
+.quiz-phonetic {
+  font-family: "Noto Sans", "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  letter-spacing: 0.02em;
+  color: var(--unit-accent-ink);
+}
+
+.card-phonetic {
+  margin: -2px 0 4px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--unit-accent-soft);
+  font-size: 0.94rem;
+  font-weight: 600;
+}
+
+.card-back-title-row {
+  flex-wrap: wrap;
+}
+
+.card-phonetic-inline {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--unit-accent-soft);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.list-phonetic {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--unit-accent-soft);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.imagery-reveal-phonetic {
+  margin: 0 0 6px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.quiz-phonetic {
+  margin: -6px 0 12px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .flashcard,
   .progress-fill,

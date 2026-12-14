@@ -19,7 +19,7 @@
     href="https://fonts.googleapis.com/css2?family=Lexend:wght@500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./styles.css?v=2" />
+  <link rel="stylesheet" href="./styles.css?v=3" />
 </head>
 <body>
   <div class="app-shell">
@@ -243,6 +243,7 @@
                   <div class="card-visual-front" id="card-visual-front" aria-hidden="true"></div>
                   <span class="card-emoji" id="card-emoji-front" aria-hidden="true" hidden>👋</span>
                   <p class="card-english" id="card-english-front">Hello, I'm Chanha.</p>
+                  <p class="card-phonetic" id="card-phonetic-front" hidden></p>
                   <p class="card-cue-front" id="card-cue-front"></p>
                   <button type="button" class="speak-pill-btn" id="btn-speak-front">
                     <svg class="speaker-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -285,6 +286,7 @@
                   <div class="card-back-title-row">
                     <span class="card-back-emoji" id="card-emoji-back" aria-hidden="true">👋</span>
                     <p class="card-english-small" id="card-english-back">Hello, I'm Chanha.</p>
+                    <span class="card-phonetic-inline" id="card-phonetic-back" hidden></span>
                   </div>
                   <p class="card-korean" id="card-korean-back">안녕, 나는 찬하야.</p>
 
@@ -561,6 +563,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=2"></script>
+  <script type="module" src="./app.js?v=3"></script>
 </body>
 </html>

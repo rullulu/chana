@@ -1,5 +1,5 @@
-import { LESSONS, LEVEL2_LESSONS, LEVELS } from "./data.js?v=2";
-import { getImageCue, renderSceneMarkup } from "./visuals.js?v=2";
+import { LESSONS, LEVEL2_LESSONS, LEVELS } from "./data.js?v=3";
+import { getImageCue, renderSceneMarkup } from "./visuals.js?v=3";
 
 const STORAGE_KEY = "chana_eng3_s1_v1";
 const SYNC_URL_STORAGE_KEY = "chana_eng3_s1_firebase_url_v1";
@@ -438,12 +438,14 @@ const els = {
   cardVisualFront: document.getElementById("card-visual-front"),
   cardEmojiFront: document.getElementById("card-emoji-front"),
   cardEnglishFront: document.getElementById("card-english-front"),
+  cardPhoneticFront: document.getElementById("card-phonetic-front"),
   cardCueFront: document.getElementById("card-cue-front"),
   btnSpeakFront: document.getElementById("btn-speak-front"),
   cardTypeBack: document.getElementById("card-type-back"),
   btnSpeakBackWord: document.getElementById("btn-speak-back-word"),
   cardEmojiBack: document.getElementById("card-emoji-back"),
   cardEnglishBack: document.getElementById("card-english-back"),
+  cardPhoneticBack: document.getElementById("card-phonetic-back"),
   cardKoreanBack: document.getElementById("card-korean-back"),
   btnSpeakExample: document.getElementById("btn-speak-example"),
   cardExampleEn: document.getElementById("card-example-en"),
@@ -1511,6 +1513,15 @@ function renderFlashcards() {
   els.cardEmojiBack.textContent = item.emoji;
   els.cardEnglishFront.textContent = item.en;
   els.cardEnglishBack.textContent = item.en;
+  const hasPhonetic = Boolean(item.phonetic);
+  if (els.cardPhoneticFront) {
+    els.cardPhoneticFront.hidden = !hasPhonetic;
+    els.cardPhoneticFront.textContent = hasPhonetic ? item.phonetic : "";
+  }
+  if (els.cardPhoneticBack) {
+    els.cardPhoneticBack.hidden = !hasPhonetic;
+    els.cardPhoneticBack.textContent = hasPhonetic ? item.phonetic : "";
+  }
   els.cardKoreanBack.textContent = item.ko;
   els.cardExampleEn.textContent = item.exampleEn;
   els.cardExampleKo.textContent = item.exampleKo;
@@ -1563,7 +1574,14 @@ function createListRow(item) {
   ko.className = "list-ko";
   ko.textContent = item.ko;
 
-  top.append(emoji, en, ko);
+  if (item.phonetic) {
+    const phonetic = document.createElement("span");
+    phonetic.className = "list-phonetic";
+    phonetic.textContent = item.phonetic;
+    top.append(emoji, en, phonetic, ko);
+  } else {
+    top.append(emoji, en, ko);
+  }
 
   const exWrap = document.createElement("div");
   exWrap.className = "list-example-wrap";
@@ -1821,7 +1839,14 @@ function renderQuizPanel() {
       speakSingle(q.target.en, "quiz-prompt");
     });
 
-    promptCard.append(kindLabel, promptText, speakPromptBtn);
+    promptCard.append(kindLabel, promptText);
+    if (q.mode === "en-to-ko" && q.target.phonetic) {
+      const phonEl = document.createElement("p");
+      phonEl.className = "quiz-phonetic";
+      phonEl.textContent = q.target.phonetic;
+      promptCard.append(phonEl);
+    }
+    promptCard.append(speakPromptBtn);
   }
 
   const optionsGrid = document.createElement("div");
@@ -2207,7 +2232,14 @@ function renderExamModal(errorMessage = "") {
       speakSingle(q.target.en, "exam-prompt");
     });
 
-    promptCard.append(kindLabel, promptText, speakPromptBtn);
+    promptCard.append(kindLabel, promptText);
+    if (q.mode === "en-to-ko" && q.target.phonetic) {
+      const phonEl = document.createElement("p");
+      phonEl.className = "quiz-phonetic";
+      phonEl.textContent = q.target.phonetic;
+      promptCard.append(phonEl);
+    }
+    promptCard.append(speakPromptBtn);
   }
 
   const optionsGrid = document.createElement("div");
@@ -2380,7 +2412,14 @@ function renderImageryPanel() {
       exEl.className = "imagery-reveal-ex";
       exEl.textContent = `${item.exampleEn} — ${item.exampleKo}`;
 
-      revealCard.append(enEl, koEl, exEl);
+      revealCard.append(enEl);
+      if (item.phonetic) {
+        const phonEl = document.createElement("p");
+        phonEl.className = "imagery-reveal-phonetic";
+        phonEl.textContent = item.phonetic;
+        revealCard.append(phonEl);
+      }
+      revealCard.append(koEl, exEl);
       stage.append(revealCard);
     }
 
