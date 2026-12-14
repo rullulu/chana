@@ -1791,6 +1791,39 @@ button:focus-visible,
   color: var(--ink-primary);
 }
 
+.sync-rules-notice {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid hsla(38, 86%, 45%, 0.45);
+  border-radius: var(--radius-sm);
+  background: hsla(44, 95%, 94%, 1);
+  color: hsl(28, 72%, 28%);
+  font-size: 0.84rem;
+  line-height: 1.45;
+  font-weight: 600;
+}
+
+.sync-rules-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  margin-top: 6px;
+  padding: 5px 12px;
+  border: 1px solid var(--unit-accent);
+  border-radius: var(--radius-sm);
+  background: var(--unit-accent-soft);
+  color: var(--unit-accent-ink);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sync-rules-copy-btn:hover {
+  background: var(--unit-accent);
+  color: #ffffff;
+}
+
 /* Comprehensive Exam Modal */
 .exam-modal-card {
   width: 100%;

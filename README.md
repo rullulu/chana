@@ -21,12 +21,12 @@
 - **발음·목록 듣기**: Web Speech API 기반 영어 발음 듣기(천천히 0.75x / 보통 1.0x), 단원 전체 이어 듣기, 2번씩 따라 읽기 모드를 제공합니다.
 - **숙제 확인 & 통합 체크 표시**: 각 단원에서 6문제(영어→뜻, 발음 듣기→뜻, 뜻→영어)를 풀고 5문제 이상 맞히면 단원 숙제 확인이 자동 체크됩니다. 단원 배너나 숙제 확인 탭에서 누구나 직접 체크/해제할 수도 있으며, 상단 단원 버튼에 초록 체크 표시(`✓`)와 맞힌 개수(`퀴즈 6/6`)가 함께 나타납니다.
 - **6단원 완료 종합 시험 (비밀번호 보호)**: Lesson 1부터 Lesson 6까지 6개 단원의 숙제 확인 체크를 모두 완료하면 **6단원 완료 종합 시험** 배너가 열립니다. 부모님/선생님 확인용 비밀번호(`1234`)를 입력해 응시할 수 있으며, 6개 단원 표현·단어 총 12문제를 풀어 10문제 이상 맞히면 통과합니다(최근·최고 점수도 Firebase에 함께 동기화).
-- **가족 기기 실시간 동기화 (Firebase Realtime Database)**: 무료 Spark 플랜 Firebase Realtime Database 주소를 한 번 연결하면 찬하 태블릿과 부모님 스마트폰에서 새로고침 없이(`EventSource` 실시간 스트림) **숙제 확인 체크**와 **단원별 퀴즈 맞힌 개수(최근·최고 점수)**를 함께 보고 체크/해제할 수 있습니다.
+- **가족 기기 실시간 동기화 (Firebase Realtime Database)**: 무료 Spark 플랜 Firebase Realtime Database 주소를 한 번 연결하면 찬하 태블릿과 부모님 스마트폰에서 새로고침 없이(`EventSource` 실시간 스트림) **Level 1·2 숙제 확인 체크, 단원별 퀴즈 맞힌 개수, 종합 시험 점수, 외운 카드·복습 카드**를 실시간으로 함께 보고 체크할 수 있습니다.
 
 ## Firebase 실시간 동기화 설정 방법 (처음 1번만 설정)
 
 1. [Firebase 콘솔](https://console.firebase.google.com/)에서 프로젝트를 만듭니다(무료 Spark 플랜).
 2. 왼쪽 메뉴 **빌드 → Realtime Database → 데이터베이스 만들기**를 눌러 생성합니다(예: 싱가포르 리전).
-3. Realtime Database의 **규칙** 탭에서 이 저장소의 [`firebase/database.rules.json`](./firebase/database.rules.json) 내용을 붙여 넣고 **게시**합니다(`chana_eng3_s1/homework` 및 `chana_eng3_s1/exam` 경로의 체크 상태, 맞힌 개수, 종합 시험 점수만 읽고 쓸 수 있는 규칙).
+3. 웹 앱의 **Firebase 연결 / 연결 설정** 창에서 **최신 Firebase 규칙 복사** 버튼(또는 [`firebase/database.rules.json`](./firebase/database.rules.json) 내용)을 복사해 Firebase 콘솔 **규칙** 탭에 붙여 넣고 **게시**합니다(`chana_eng3_s1` 하위의 Level 1·2 `homework`, `exam`, `cards` 경로만 읽고 쓸 수 있는 규칙).
 4. **데이터** 탭 상단에 표시된 DB 주소(예: `https://...-default-rtdb.asia-southeast1.firebasedatabase.app`)를 복사해 웹 앱의 **Firebase 연결** 창에 붙여 넣고 **연결 및 확인**을 누릅니다.
-5. 연결 완료 후 나타나는 **아이 기기 연결 링크 복사** 링크를 찬하 태블릿·부모님 폰에서 한 번 열면 주소 입력 없이 자동으로 실시간 동기화가 연결됩니다.
+5. 연결 완료 후 나타나는 **아이 기기 연결 링크 복사** 링크를 찬하 태블릿·부모님 폰에서 한 번 열면 주소 입력 없이 자동으로 실시간 동기화가 연결됩니다(주소창 `#sync=...`가 유지되므로 카카오톡 인앱 브라우저에서 Safari/Chrome으로 넘겨도 연결이 이어집니다).

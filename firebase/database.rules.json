@@ -3,6 +3,7 @@
     ".read": false,
     ".write": false,
     "chana_eng3_s1": {
+      ".read": true,
       "homework": {
         ".read": true,
         "$lessonId": {
@@ -26,6 +27,13 @@
         ".read": true,
         ".write": true,
         ".validate": "newData.hasChildren(['lastScore', 'totalQuestions']) && newData.child('lastScore').isNumber() && newData.child('lastScore').val() >= 0 && newData.child('lastScore').val() <= 20 && newData.child('totalQuestions').isNumber() && newData.child('totalQuestions').val() >= 1 && newData.child('totalQuestions').val() <= 20 && (!newData.hasChild('bestScore') || (newData.child('bestScore').isNumber() && newData.child('bestScore').val() >= 0 && newData.child('bestScore').val() <= 20)) && (!newData.hasChild('passed') || newData.child('passed').isBoolean()) && (!newData.hasChild('updatedAt') || (newData.child('updatedAt').isString() && newData.child('updatedAt').val().length <= 40))"
+      },
+      "cards": {
+        ".read": true,
+        "$cardId": {
+          ".write": "$cardId.matches(/^(l[1-6]-(e|w)[0-9]{1,2}|l2-l[1-6]-(e|w)[0-9]{1,2})$/)",
+          ".validate": "newData.isString() && (newData.val() === 'mastered' || newData.val() === 'review')"
+        }
       }
     }
   }

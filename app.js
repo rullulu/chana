@@ -1,17 +1,79 @@
-import { LESSONS, LEVEL2_LESSONS, LEVELS } from "./data.js?v=3";
-import { getImageCue, renderSceneMarkup } from "./visuals.js?v=3";
+import { LESSONS, LEVEL2_LESSONS, LEVELS } from "./data.js?v=5";
+import { getImageCue, renderSceneMarkup } from "./visuals.js?v=5";
 
 const STORAGE_KEY = "chana_eng3_s1_v1";
 const SYNC_URL_STORAGE_KEY = "chana_eng3_s1_firebase_url_v1";
 const DEFAULT_FIREBASE_DB_URL = "";
+const FIREBASE_ROOT_PATH = "chana_eng3_s1";
 const FIREBASE_HW_PATH = "chana_eng3_s1/homework";
 const FIREBASE_EXAM_PATH = "chana_eng3_s1/exam";
+const FIREBASE_CARDS_PATH = "chana_eng3_s1/cards";
 const EXAM_PASSWORD = "1234";
 const EXAM_TOTAL_QUESTIONS = 12;
 const EXAM_PASS_SCORE = 10;
 
+const ALL_CARD_IDS = LEVELS.flatMap((lvl) =>
+  lvl.lessons.flatMap((lesson) => lesson.items.map((item) => item.id))
+);
+const ALL_CARD_ID_SET = new Set(ALL_CARD_IDS);
+
+const FIREBASE_RULES_TEMPLATE = JSON.stringify(
+  {
+    rules: {
+      ".read": false,
+      ".write": false,
+      chana_eng3_s1: {
+        ".read": true,
+        homework: {
+          ".read": true,
+          $lessonId: {
+            ".write":
+              "$lessonId === 'lesson-1' || $lessonId === 'lesson-2' || $lessonId === 'lesson-3' || $lessonId === 'lesson-4' || $lessonId === 'lesson-5' || $lessonId === 'lesson-6'",
+            ".validate":
+              "newData.hasChildren(['checked']) && newData.child('checked').isBoolean() && (!newData.hasChild('source') || (newData.child('source').isString() && newData.child('source').val().length <= 40)) && (!newData.hasChild('updatedAt') || (newData.child('updatedAt').isString() && newData.child('updatedAt').val().length <= 40)) && (!newData.hasChild('lastScore') || (newData.child('lastScore').isNumber() && newData.child('lastScore').val() >= 0 && newData.child('lastScore').val() <= 20)) && (!newData.hasChild('bestScore') || (newData.child('bestScore').isNumber() && newData.child('bestScore').val() >= 0 && newData.child('bestScore').val() <= 20)) && (!newData.hasChild('totalQuestions') || (newData.child('totalQuestions').isNumber() && newData.child('totalQuestions').val() >= 0 && newData.child('totalQuestions').val() <= 20))"
+          }
+        },
+        exam: {
+          ".read": true,
+          ".write": true,
+          ".validate":
+            "newData.hasChildren(['lastScore', 'totalQuestions']) && newData.child('lastScore').isNumber() && newData.child('lastScore').val() >= 0 && newData.child('lastScore').val() <= 20 && newData.child('totalQuestions').isNumber() && newData.child('totalQuestions').val() >= 1 && newData.child('totalQuestions').val() <= 20 && (!newData.hasChild('bestScore') || (newData.child('bestScore').isNumber() && newData.child('bestScore').val() >= 0 && newData.child('bestScore').val() <= 20)) && (!newData.hasChild('passed') || newData.child('passed').isBoolean()) && (!newData.hasChild('updatedAt') || (newData.child('updatedAt').isString() && newData.child('updatedAt').val().length <= 40))"
+        },
+        homework_l2: {
+          ".read": true,
+          $lessonId: {
+            ".write":
+              "$lessonId === 'l2-lesson-1' || $lessonId === 'l2-lesson-2' || $lessonId === 'l2-lesson-3' || $lessonId === 'l2-lesson-4' || $lessonId === 'l2-lesson-5' || $lessonId === 'l2-lesson-6'",
+            ".validate":
+              "newData.hasChildren(['checked']) && newData.child('checked').isBoolean() && (!newData.hasChild('source') || (newData.child('source').isString() && newData.child('source').val().length <= 40)) && (!newData.hasChild('updatedAt') || (newData.child('updatedAt').isString() && newData.child('updatedAt').val().length <= 40)) && (!newData.hasChild('lastScore') || (newData.child('lastScore').isNumber() && newData.child('lastScore').val() >= 0 && newData.child('lastScore').val() <= 20)) && (!newData.hasChild('bestScore') || (newData.child('bestScore').isNumber() && newData.child('bestScore').val() >= 0 && newData.child('bestScore').val() <= 20)) && (!newData.hasChild('totalQuestions') || (newData.child('totalQuestions').isNumber() && newData.child('totalQuestions').val() >= 0 && newData.child('totalQuestions').val() <= 20))"
+          }
+        },
+        exam_l2: {
+          ".read": true,
+          ".write": true,
+          ".validate":
+            "newData.hasChildren(['lastScore', 'totalQuestions']) && newData.child('lastScore').isNumber() && newData.child('lastScore').val() >= 0 && newData.child('lastScore').val() <= 20 && newData.child('totalQuestions').isNumber() && newData.child('totalQuestions').val() >= 1 && newData.child('totalQuestions').val() <= 20 && (!newData.hasChild('bestScore') || (newData.child('bestScore').isNumber() && newData.child('bestScore').val() >= 0 && newData.child('bestScore').val() <= 20)) && (!newData.hasChild('passed') || newData.child('passed').isBoolean()) && (!newData.hasChild('updatedAt') || (newData.child('updatedAt').isString() && newData.child('updatedAt').val().length <= 40))"
+        },
+        cards: {
+          ".read": true,
+          $cardId: {
+            ".write": "$cardId.matches(/^(l[1-6]-(e|w)[0-9]{1,2}|l2-l[1-6]-(e|w)[0-9]{1,2})$/)",
+            ".validate": "newData.isString() && (newData.val() === 'mastered' || newData.val() === 'review')"
+          }
+        }
+      }
+    }
+  },
+  null,
+  2
+);
+
 function getLevelConfig(levelId) {
   return LEVELS.find((lvl) => lvl.id === levelId) || LEVELS[0];
+}
+
+function getLevelForLessonId(lessonId) {
+  return LEVELS.find((lvl) => lvl.lessons.some((l) => l.id === lessonId)) || LEVELS[0];
 }
 
 function getActiveLevelConfig() {
@@ -229,12 +291,25 @@ function normalizeFirebaseDbUrl(rawInput) {
       return "";
     }
     let cleanPath = parsed.pathname.replace(/\/+$/, "");
-    cleanPath = cleanPath.replace(new RegExp(`/${FIREBASE_HW_PATH}.*$`), "");
+    cleanPath = cleanPath.replace(/\/chana_eng3_s1(?:\/.*)?$/i, "");
     cleanPath = cleanPath.replace(/\.json$/i, "");
     cleanPath = cleanPath.replace(/\/+$/, "");
     return `${parsed.origin}${cleanPath}`;
   } catch {
     return "";
+  }
+}
+
+function syncLocationHash(syncUrl) {
+  try {
+    const nextUrl = syncUrl
+      ? `${window.location.pathname}#sync=${encodeURIComponent(syncUrl)}`
+      : window.location.pathname;
+    if (`${window.location.pathname}${window.location.hash}` !== nextUrl || window.location.search) {
+      window.history.replaceState(null, "", nextUrl);
+    }
+  } catch {
+    // Ignore history API errors
   }
 }
 
@@ -245,7 +320,6 @@ function extractSyncUrlFromLocation() {
       const hashParams = new URLSearchParams(hash);
       const fromHash = normalizeFirebaseDbUrl(hashParams.get("sync"));
       if (fromHash) {
-        window.history.replaceState(null, "", window.location.pathname);
         return fromHash;
       }
     }
@@ -253,7 +327,7 @@ function extractSyncUrlFromLocation() {
       const searchParams = new URLSearchParams(window.location.search);
       const fromSearch = normalizeFirebaseDbUrl(searchParams.get("sync"));
       if (fromSearch) {
-        window.history.replaceState(null, "", window.location.pathname);
+        syncLocationHash(fromSearch);
         return fromSearch;
       }
     }
@@ -277,7 +351,10 @@ function loadSyncUrl() {
   try {
     const stored = window.localStorage.getItem(SYNC_URL_STORAGE_KEY);
     const validStored = normalizeFirebaseDbUrl(stored);
-    if (validStored) return validStored;
+    if (validStored) {
+      syncLocationHash(validStored);
+      return validStored;
+    }
   } catch {
     // Ignore storage errors
   }
@@ -308,7 +385,7 @@ const state = {
     "level-1": persisted.activeLessonId,
     "level-2": persisted.activeLessonIdL2
   },
-  activeMode: "flashcards", // "flashcards" | "imagery" | "list" | "quiz"
+  activeMode: "flashcards", // "flashcards" | "imagery" | "sentences" | "list" | "quiz"
   filter: "all", // "all" | "expression" | "word" | "review"
   cardOrderIds: [],
   cardIndex: 0,
@@ -351,9 +428,15 @@ const state = {
   syncStatus: initialSyncUrl ? "syncing" : "disconnected", // "disconnected" | "syncing" | "synced" | "error"
   syncMessage: "",
   lastSyncedAt: "",
+  syncRootFallback: false,
+  syncNeedsRulesUpdate: false,
   pendingLessonOps: new Map(),
+  pendingCardOps: new Map(),
+  syncWriteSeq: 0,
   eventSource: null,
   streamConnected: false,
+  lastStreamEventAt: 0,
+  lastHiddenAt: 0,
   pollTimerId: null,
   lastVisibilityPullAt: 0
 };
@@ -479,10 +562,12 @@ const els = {
   inputSyncUrl: document.getElementById("input-sync-url"),
   btnSaveSyncUrl: document.getElementById("btn-save-sync-url"),
   syncModalFeedback: document.getElementById("sync-modal-feedback"),
+  syncRulesNotice: document.getElementById("sync-rules-notice"),
   syncShareBox: document.getElementById("sync-share-box"),
   inputShareLink: document.getElementById("input-share-link"),
   btnCopyShareLink: document.getElementById("btn-copy-share-link"),
   btnDisconnectSync: document.getElementById("btn-disconnect-sync"),
+  btnCopyFirebaseRules: document.getElementById("btn-copy-firebase-rules"),
   examBanner: document.getElementById("exam-banner"),
   examScorePill: document.getElementById("exam-score-pill"),
   examBannerTitle: document.getElementById("exam-banner-title"),
@@ -753,12 +838,54 @@ function buildShareLink(syncUrl) {
   return `${base}#sync=${encodeURIComponent(syncUrl)}`;
 }
 
-function getHomeworkCollectionUrl(dbUrl) {
-  return `${dbUrl}/${getHomeworkRootPath()}.json`;
+function createHttpError(status, message) {
+  const err = new Error(message || `HTTP ${status}`);
+  err.status = status;
+  return err;
+}
+
+function formatSyncErrorMessage(err, fallbackText = "Firebase 연결을 확인하지 못했어요. 새로고침을 눌러 다시 시도하세요.") {
+  const status = err && typeof err.status === "number" ? err.status : 0;
+  if (status === 401 || status === 403) {
+    return "Firebase 권한 오류(401)예요. '연결 설정'에서 최신 규칙을 복사해 Firebase 콘솔에 게시해 주세요.";
+  }
+  if (status === 404) {
+    return "Firebase DB 주소를 찾지 못했어요(404). 연결 설정에서 주소를 확인해 주세요.";
+  }
+  return fallbackText;
+}
+
+function getRootSyncUrl(dbUrl) {
+  return `${dbUrl}/${FIREBASE_ROOT_PATH}.json`;
+}
+
+function getHomeworkCollectionUrl(dbUrl, levelId = state.activeLevel) {
+  const hwPath = getLevelConfig(levelId).firebaseHwPath || FIREBASE_HW_PATH;
+  return `${dbUrl}/${hwPath}.json`;
 }
 
 function getLessonUrl(dbUrl, lessonId) {
-  return `${dbUrl}/${getHomeworkRootPath()}/${lessonId}.json`;
+  const hwPath = getLevelForLessonId(lessonId).firebaseHwPath || FIREBASE_HW_PATH;
+  return `${dbUrl}/${hwPath}/${lessonId}.json`;
+}
+
+function getExamUrl(dbUrl, levelId = state.activeLevel) {
+  const clean = normalizeFirebaseDbUrl(dbUrl);
+  if (!clean) return "";
+  const examPath = getLevelConfig(levelId).firebaseExamPath || FIREBASE_EXAM_PATH;
+  return `${clean}/${examPath}.json`;
+}
+
+function getCardsCollectionUrl(dbUrl) {
+  const clean = normalizeFirebaseDbUrl(dbUrl);
+  if (!clean) return "";
+  return `${clean}/${FIREBASE_CARDS_PATH}.json`;
+}
+
+function getCardUrl(dbUrl, cardId) {
+  const clean = normalizeFirebaseDbUrl(dbUrl);
+  if (!clean) return "";
+  return `${clean}/${FIREBASE_CARDS_PATH}/${encodeURIComponent(cardId)}.json`;
 }
 
 function toRemoteHomeworkPayload(entry) {
@@ -796,14 +923,18 @@ function renderSyncBar() {
 
   if (state.syncStatus === "syncing") {
     els.syncDot.classList.add("is-syncing");
-    els.syncStatusText.textContent = "Firebase와 숙제 체크·점수를 동기화하는 중...";
+    els.syncStatusText.textContent = "Firebase와 학습 기록을 동기화하는 중...";
   } else if (state.syncStatus === "error") {
     els.syncDot.classList.add("is-error");
     els.syncStatusText.textContent =
       state.syncMessage || "Firebase 연결에 문제가 있어요. 새로고침을 눌러 다시 확인하세요.";
   } else {
     els.syncDot.classList.add("is-synced");
-    if (state.streamConnected) {
+    if (state.syncNeedsRulesUpdate) {
+      els.syncStatusText.textContent = state.lastSyncedAt
+        ? `Firebase 기본 숙제 동기화됨 (${state.lastSyncedAt}) · 최신 규칙 적용 필요`
+        : "Firebase 기본 숙제 동기화됨 · 최신 규칙 적용 필요";
+    } else if (state.streamConnected) {
       els.syncStatusText.textContent = state.lastSyncedAt
         ? `Firebase 실시간 동기화 중 (${state.lastSyncedAt})`
         : "Firebase 실시간 동기화 중";
@@ -815,16 +946,72 @@ function renderSyncBar() {
   }
 }
 
-function applyRemoteLessons(lessonsPayload) {
-  const mapObj = lessonsPayload && typeof lessonsPayload === "object" ? lessonsPayload : {};
-  getActiveLessons().forEach((lesson) => {
+function applyRemoteLessonsForLevel(levelId, lessonsPayload) {
+  const levelConfig = getLevelConfig(levelId);
+  const mapObj =
+    lessonsPayload && typeof lessonsPayload === "object" && !Array.isArray(lessonsPayload)
+      ? lessonsPayload
+      : {};
+  const targetMap = state.homeworkByLevel[levelConfig.id];
+  levelConfig.lessons.forEach((lesson) => {
     if (state.pendingLessonOps.has(lesson.id)) return;
     if (Object.prototype.hasOwnProperty.call(mapObj, lesson.id)) {
-      state.homeworkMap[lesson.id] = normalizeHomeworkEntry(mapObj[lesson.id]);
+      targetMap[lesson.id] = normalizeHomeworkEntry(mapObj[lesson.id]);
     } else {
-      state.homeworkMap[lesson.id] = createEmptyHomeworkEntry();
+      targetMap[lesson.id] = createEmptyHomeworkEntry();
     }
   });
+  state.homeworkMap = state.homeworkByLevel[state.activeLevel];
+}
+
+function applyRemoteLessons(lessonsPayload) {
+  applyRemoteLessonsForLevel(state.activeLevel, lessonsPayload);
+  saveState();
+}
+
+function applyRemoteExamForLevel(levelId, examPayload) {
+  const normalized =
+    examPayload && typeof examPayload === "object" && !Array.isArray(examPayload)
+      ? normalizeExamResult(examPayload)
+      : createEmptyExamResult();
+  state.examResultByLevel[levelId] = normalized;
+  state.examResult = state.examResultByLevel[state.activeLevel];
+}
+
+function applySingleCardStatus(cardId, status) {
+  if (!ALL_CARD_ID_SET.has(cardId) || state.pendingCardOps.has(cardId)) return;
+  if (status === "mastered") {
+    state.masteredSet.add(cardId);
+    state.reviewSet.delete(cardId);
+  } else if (status === "review") {
+    state.reviewSet.add(cardId);
+    state.masteredSet.delete(cardId);
+  } else {
+    state.masteredSet.delete(cardId);
+    state.reviewSet.delete(cardId);
+  }
+}
+
+function applyRemoteCards(cardsPayload) {
+  const cardsObj =
+    cardsPayload && typeof cardsPayload === "object" && !Array.isArray(cardsPayload)
+      ? cardsPayload
+      : {};
+  ALL_CARD_IDS.forEach((cardId) => {
+    applySingleCardStatus(cardId, cardsObj[cardId]);
+  });
+}
+
+function applyRemoteRootSnapshot(rootPayload) {
+  const rootObj =
+    rootPayload && typeof rootPayload === "object" && !Array.isArray(rootPayload)
+      ? rootPayload
+      : {};
+  applyRemoteLessonsForLevel("level-1", rootObj.homework);
+  applyRemoteLessonsForLevel("level-2", rootObj.homework_l2);
+  applyRemoteExamForLevel("level-1", rootObj.exam);
+  applyRemoteExamForLevel("level-2", rootObj.exam_l2);
+  applyRemoteCards(rootObj.cards);
   saveState();
 }
 
@@ -836,14 +1023,53 @@ function renderHomeworkViews() {
   renderQuizHomeworkBar();
 }
 
-function getExamUrl(dbUrl) {
-  const clean = normalizeFirebaseDbUrl(dbUrl);
-  if (!clean) return "";
-  return `${clean}/${getExamRootPath()}.json`;
+function renderSyncedViews() {
+  renderHomeworkViews();
+  renderFlashcards();
+  renderListPanel();
+  if (els.syncModalBackdrop && !els.syncModalBackdrop.hidden) {
+    renderSyncModalState();
+  }
 }
 
-async function fetchRemoteExam(dbUrl) {
-  const url = getExamUrl(dbUrl);
+async function fetchRemoteRootState(dbUrl) {
+  const response = await fetch(getRootSyncUrl(dbUrl), {
+    method: "GET",
+    cache: "no-store"
+  });
+  if (!response.ok) {
+    throw createHttpError(response.status, `HTTP ${response.status}`);
+  }
+  const data = await response.json();
+  if (data === null) {
+    return {};
+  }
+  if (typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("올바른 Firebase Realtime Database 응답이 아닙니다.");
+  }
+  return data;
+}
+
+async function fetchRemoteState(dbUrl, levelId = state.activeLevel) {
+  const response = await fetch(getHomeworkCollectionUrl(dbUrl, levelId), {
+    method: "GET",
+    cache: "no-store"
+  });
+  if (!response.ok) {
+    throw createHttpError(response.status, `HTTP ${response.status}`);
+  }
+  const data = await response.json();
+  if (data === null) {
+    return {};
+  }
+  if (typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("올바른 Firebase Realtime Database 응답이 아닙니다.");
+  }
+  return data;
+}
+
+async function fetchRemoteExam(dbUrl, levelId = state.activeLevel) {
+  const url = getExamUrl(dbUrl, levelId);
   if (!url) return null;
   try {
     const res = await fetch(url, { method: "GET", cache: "no-store" });
@@ -856,22 +1082,24 @@ async function fetchRemoteExam(dbUrl) {
   }
 }
 
-async function putExamRemote(dbUrl, examResult) {
-  const url = getExamUrl(dbUrl);
-  if (!url) return false;
+async function putExamRemote(dbUrl, examResult, levelId = state.activeLevel) {
+  const url = getExamUrl(dbUrl, levelId);
+  if (!url) return { ok: false, status: 0 };
   try {
     const res = await fetch(url, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(examResult)
     });
-    return res.ok;
+    return { ok: res.ok, status: res.status };
   } catch {
-    return false;
+    return { ok: false, status: 0 };
   }
 }
 
 async function saveExamResult(score, totalQuestions) {
+  state.syncWriteSeq += 1;
+  const activeLevelId = state.activeLevel;
   const prevBest = state.examResult?.bestScore;
   const bestScore = prevBest !== null && prevBest !== undefined ? Math.max(prevBest, score) : score;
   const nextResult = normalizeExamResult({
@@ -881,31 +1109,155 @@ async function saveExamResult(score, totalQuestions) {
     passed: score >= EXAM_PASS_SCORE,
     updatedAt: formatNowTimestampKst()
   });
+  state.examResultByLevel[activeLevelId] = nextResult;
   state.examResult = nextResult;
   saveState();
   renderExamBanner();
 
   if (state.syncUrl) {
-    await putExamRemote(state.syncUrl, nextResult);
+    const result = await putExamRemote(state.syncUrl, nextResult, activeLevelId);
+    if (result.ok) {
+      state.syncStatus = "synced";
+      state.syncMessage = "";
+      state.lastSyncedAt = formatNowTimeShort();
+      renderSyncBar();
+    } else if (result.status === 401 || result.status === 403) {
+      state.syncNeedsRulesUpdate = true;
+      renderSyncBar();
+      if (els.syncModalBackdrop && !els.syncModalBackdrop.hidden) {
+        renderSyncModalState();
+      }
+    }
   }
 }
 
-async function fetchRemoteState(dbUrl) {
-  const response = await fetch(getHomeworkCollectionUrl(dbUrl), {
-    method: "GET",
-    cache: "no-store"
+async function fetchRemoteCards(dbUrl) {
+  const url = getCardsCollectionUrl(dbUrl);
+  if (!url) return null;
+  try {
+    const res = await fetch(url, { method: "GET", cache: "no-store" });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data === null) return {};
+    if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+async function putCardRemote(dbUrl, cardId, status) {
+  const url = getCardUrl(dbUrl, cardId);
+  if (!url) return { ok: false, status: 0 };
+  const res = await fetch(url, {
+    method: status ? "PUT" : "DELETE",
+    headers: status ? { "Content-Type": "application/json" } : undefined,
+    body: status ? JSON.stringify(status) : undefined
   });
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`);
+  if (!res.ok) {
+    throw createHttpError(res.status, `HTTP ${res.status}`);
   }
-  const data = await response.json();
-  if (data === null) {
-    return {};
+  return { ok: true, status: res.status };
+}
+
+async function patchCardsRemote(dbUrl, updatesMap) {
+  const url = getCardsCollectionUrl(dbUrl);
+  if (!url) return;
+  const res = await fetch(url, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(updatesMap)
+  });
+  if (!res.ok) {
+    throw createHttpError(res.status, `HTTP ${res.status}`);
   }
-  if (typeof data !== "object" || Array.isArray(data)) {
-    throw new Error("올바른 Firebase Realtime Database 응답이 아닙니다.");
+}
+
+async function syncCardStatusChange(cardId, nextStatus) {
+  state.syncWriteSeq += 1;
+  applySingleCardStatusLocal(cardId, nextStatus);
+  saveState();
+
+  if (!state.syncUrl || !ALL_CARD_ID_SET.has(cardId)) return;
+
+  const opToken = (state.pendingCardOps.get(cardId) || 0) + 1;
+  state.pendingCardOps.set(cardId, opToken);
+
+  try {
+    await putCardRemote(state.syncUrl, cardId, nextStatus);
+    if (state.pendingCardOps.get(cardId) === opToken) {
+      state.pendingCardOps.delete(cardId);
+      state.lastSyncedAt = formatNowTimeShort();
+      if (state.syncStatus !== "error") {
+        state.syncStatus = "synced";
+      }
+      renderSyncBar();
+    }
+  } catch (err) {
+    if (state.pendingCardOps.get(cardId) === opToken) {
+      state.pendingCardOps.delete(cardId);
+      if (err && (err.status === 401 || err.status === 403)) {
+        state.syncNeedsRulesUpdate = true;
+        renderSyncBar();
+        if (els.syncModalBackdrop && !els.syncModalBackdrop.hidden) {
+          renderSyncModalState();
+        }
+      }
+    }
   }
-  return data;
+}
+
+function applySingleCardStatusLocal(cardId, nextStatus) {
+  if (nextStatus === "mastered") {
+    state.masteredSet.add(cardId);
+    state.reviewSet.delete(cardId);
+  } else if (nextStatus === "review") {
+    state.reviewSet.add(cardId);
+    state.masteredSet.delete(cardId);
+  } else {
+    state.masteredSet.delete(cardId);
+    state.reviewSet.delete(cardId);
+  }
+}
+
+async function syncCardStatusesBatch(updatesMap) {
+  const cardIds = Object.keys(updatesMap || {});
+  if (!state.syncUrl || cardIds.length === 0) return;
+
+  state.syncWriteSeq += 1;
+  const tokens = new Map();
+  cardIds.forEach((cardId) => {
+    const tok = (state.pendingCardOps.get(cardId) || 0) + 1;
+    state.pendingCardOps.set(cardId, tok);
+    tokens.set(cardId, tok);
+  });
+
+  try {
+    await patchCardsRemote(state.syncUrl, updatesMap);
+    cardIds.forEach((cardId) => {
+      if (state.pendingCardOps.get(cardId) === tokens.get(cardId)) {
+        state.pendingCardOps.delete(cardId);
+      }
+    });
+    state.lastSyncedAt = formatNowTimeShort();
+    if (state.syncStatus !== "error") {
+      state.syncStatus = "synced";
+    }
+    renderSyncBar();
+  } catch (err) {
+    cardIds.forEach((cardId) => {
+      if (state.pendingCardOps.get(cardId) === tokens.get(cardId)) {
+        state.pendingCardOps.delete(cardId);
+      }
+    });
+    if (err && (err.status === 401 || err.status === 403)) {
+      state.syncNeedsRulesUpdate = true;
+      renderSyncBar();
+      if (els.syncModalBackdrop && !els.syncModalBackdrop.hidden) {
+        renderSyncModalState();
+      }
+    }
+  }
 }
 
 async function putLessonRemote(dbUrl, lessonId, entry) {
@@ -917,7 +1269,7 @@ async function putLessonRemote(dbUrl, lessonId, entry) {
     body: JSON.stringify(toRemoteHomeworkPayload(entry))
   });
   if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`);
+    throw createHttpError(response.status, `HTTP ${response.status}`);
   }
   const data = await response.json();
   return normalizeHomeworkEntry(data);
@@ -931,7 +1283,190 @@ function disconnectRealtimeStream() {
   state.streamConnected = false;
 }
 
-function handleFirebaseStreamPut(rawData) {
+function applyRootLessonFieldUpdate(levelId, lessonId, field, value) {
+  if (state.pendingLessonOps.has(lessonId)) return;
+  const map = state.homeworkByLevel[levelId];
+  if (!map) return;
+  const prev = map[lessonId] || createEmptyHomeworkEntry();
+  map[lessonId] = normalizeHomeworkEntry({ ...prev, [field]: value });
+  state.homeworkMap = state.homeworkByLevel[state.activeLevel];
+}
+
+function handleFirebaseRootStreamPut(rawData) {
+  let payload;
+  try {
+    payload = JSON.parse(rawData);
+  } catch {
+    return;
+  }
+  if (!payload || typeof payload !== "object") return;
+
+  const path = String(payload.path || "");
+  const data = payload.data;
+  let updated = false;
+
+  if (path === "/") {
+    applyRemoteRootSnapshot(data);
+    updated = true;
+  } else if (path === "/homework") {
+    applyRemoteLessonsForLevel("level-1", data);
+    saveState();
+    updated = true;
+  } else if (path === "/homework_l2") {
+    applyRemoteLessonsForLevel("level-2", data);
+    saveState();
+    updated = true;
+  } else if (path === "/exam") {
+    applyRemoteExamForLevel("level-1", data);
+    saveState();
+    updated = true;
+  } else if (path === "/exam_l2") {
+    applyRemoteExamForLevel("level-2", data);
+    saveState();
+    updated = true;
+  } else if (path === "/cards") {
+    applyRemoteCards(data);
+    saveState();
+    updated = true;
+  } else {
+    let m;
+    if ((m = path.match(/^\/(homework|homework_l2)\/((?:l2-)?lesson-[1-6])$/))) {
+      const [, hwKey, lessonId] = m;
+      const levelId = hwKey === "homework_l2" ? "level-2" : "level-1";
+      if (!state.pendingLessonOps.has(lessonId)) {
+        state.homeworkByLevel[levelId][lessonId] = normalizeHomeworkEntry(data);
+        state.homeworkMap = state.homeworkByLevel[state.activeLevel];
+        saveState();
+      }
+      updated = true;
+    } else if (
+      (m = path.match(
+        /^\/(homework|homework_l2)\/((?:l2-)?lesson-[1-6])\/(checked|source|updatedAt|lastScore|bestScore|totalQuestions)$/
+      ))
+    ) {
+      const [, hwKey, lessonId, field] = m;
+      const levelId = hwKey === "homework_l2" ? "level-2" : "level-1";
+      applyRootLessonFieldUpdate(levelId, lessonId, field, data);
+      saveState();
+      updated = true;
+    } else if (
+      (m = path.match(/^\/(exam|exam_l2)\/(lastScore|bestScore|totalQuestions|passed|updatedAt)$/))
+    ) {
+      const [, examKey, field] = m;
+      const levelId = examKey === "exam_l2" ? "level-2" : "level-1";
+      const prevExam = state.examResultByLevel[levelId] || createEmptyExamResult();
+      applyRemoteExamForLevel(levelId, { ...prevExam, [field]: data });
+      saveState();
+      updated = true;
+    } else if ((m = path.match(/^\/cards\/([a-z0-9-]+)$/))) {
+      const [, cardId] = m;
+      if (ALL_CARD_ID_SET.has(cardId)) {
+        applySingleCardStatus(cardId, data);
+        saveState();
+        updated = true;
+      }
+    }
+  }
+
+  if (!updated) return;
+
+  state.streamConnected = true;
+  state.lastStreamEventAt = Date.now();
+  state.syncStatus = "synced";
+  state.syncNeedsRulesUpdate = false;
+  state.syncMessage = "";
+  state.lastSyncedAt = formatNowTimeShort();
+  renderSyncedViews();
+}
+
+function handleFirebaseRootStreamPatch(rawData) {
+  let payload;
+  try {
+    payload = JSON.parse(rawData);
+  } catch {
+    return;
+  }
+  if (!payload || typeof payload !== "object") return;
+
+  const path = String(payload.path || "");
+  const data = payload.data;
+  if (!data || typeof data !== "object" || Array.isArray(data)) return;
+
+  let updated = false;
+
+  if (path === "/") {
+    if (Object.prototype.hasOwnProperty.call(data, "homework")) {
+      applyRemoteLessonsForLevel("level-1", data.homework);
+      updated = true;
+    }
+    if (Object.prototype.hasOwnProperty.call(data, "homework_l2")) {
+      applyRemoteLessonsForLevel("level-2", data.homework_l2);
+      updated = true;
+    }
+    if (Object.prototype.hasOwnProperty.call(data, "exam")) {
+      applyRemoteExamForLevel("level-1", data.exam);
+      updated = true;
+    }
+    if (Object.prototype.hasOwnProperty.call(data, "exam_l2")) {
+      applyRemoteExamForLevel("level-2", data.exam_l2);
+      updated = true;
+    }
+    if (Object.prototype.hasOwnProperty.call(data, "cards")) {
+      applyRemoteCards(data.cards);
+      updated = true;
+    }
+  } else if (path === "/homework" || path === "/homework_l2") {
+    const levelId = path === "/homework_l2" ? "level-2" : "level-1";
+    const levelConfig = getLevelConfig(levelId);
+    Object.keys(data).forEach((lessonId) => {
+      if (
+        levelConfig.lessons.some((l) => l.id === lessonId) &&
+        !state.pendingLessonOps.has(lessonId)
+      ) {
+        state.homeworkByLevel[levelId][lessonId] = normalizeHomeworkEntry(data[lessonId]);
+        updated = true;
+      }
+    });
+    state.homeworkMap = state.homeworkByLevel[state.activeLevel];
+  } else if (path === "/cards") {
+    Object.entries(data).forEach(([cardId, status]) => {
+      if (ALL_CARD_ID_SET.has(cardId)) {
+        applySingleCardStatus(cardId, status);
+        updated = true;
+      }
+    });
+  } else if (path === "/exam" || path === "/exam_l2") {
+    const levelId = path === "/exam_l2" ? "level-2" : "level-1";
+    const prev = state.examResultByLevel[levelId] || createEmptyExamResult();
+    applyRemoteExamForLevel(levelId, { ...prev, ...data });
+    updated = true;
+  } else {
+    const m = path.match(/^\/(homework|homework_l2)\/((?:l2-)?lesson-[1-6])$/);
+    if (m) {
+      const [, hwKey, lessonId] = m;
+      const levelId = hwKey === "homework_l2" ? "level-2" : "level-1";
+      if (!state.pendingLessonOps.has(lessonId)) {
+        const prev = state.homeworkByLevel[levelId][lessonId] || createEmptyHomeworkEntry();
+        state.homeworkByLevel[levelId][lessonId] = normalizeHomeworkEntry({ ...prev, ...data });
+        state.homeworkMap = state.homeworkByLevel[state.activeLevel];
+      }
+      updated = true;
+    }
+  }
+
+  if (!updated) return;
+
+  saveState();
+  state.streamConnected = true;
+  state.lastStreamEventAt = Date.now();
+  state.syncStatus = "synced";
+  state.syncNeedsRulesUpdate = false;
+  state.syncMessage = "";
+  state.lastSyncedAt = formatNowTimeShort();
+  renderSyncedViews();
+}
+
+function handleFirebaseLegacyStreamPut(rawData) {
   let payload;
   try {
     payload = JSON.parse(rawData);
@@ -946,24 +1481,24 @@ function handleFirebaseStreamPut(rawData) {
   if (path === "/") {
     applyRemoteLessons(data);
   } else {
-    const lessonMatch = path.match(/^\/(lesson-[1-6])$/);
+    const lessonMatch = path.match(/^\/((?:l2-)?lesson-[1-6])$/);
     if (lessonMatch) {
       const lessonId = lessonMatch[1];
+      const levelId = getLevelForLessonId(lessonId).id;
       if (!state.pendingLessonOps.has(lessonId)) {
-        state.homeworkMap[lessonId] = normalizeHomeworkEntry(data);
+        state.homeworkByLevel[levelId][lessonId] = normalizeHomeworkEntry(data);
+        state.homeworkMap = state.homeworkByLevel[state.activeLevel];
         saveState();
       }
     } else {
       const fieldMatch = path.match(
-        /^\/(lesson-[1-6])\/(checked|source|updatedAt|lastScore|bestScore|totalQuestions)$/
+        /^\/((?:l2-)?lesson-[1-6])\/(checked|source|updatedAt|lastScore|bestScore|totalQuestions)$/
       );
       if (fieldMatch) {
         const [, lessonId, field] = fieldMatch;
-        if (!state.pendingLessonOps.has(lessonId)) {
-          const nextEntry = { ...getHomeworkEntry(lessonId), [field]: data };
-          state.homeworkMap[lessonId] = normalizeHomeworkEntry(nextEntry);
-          saveState();
-        }
+        const levelId = getLevelForLessonId(lessonId).id;
+        applyRootLessonFieldUpdate(levelId, lessonId, field, data);
+        saveState();
       } else {
         return;
       }
@@ -971,13 +1506,14 @@ function handleFirebaseStreamPut(rawData) {
   }
 
   state.streamConnected = true;
+  state.lastStreamEventAt = Date.now();
   state.syncStatus = "synced";
   state.syncMessage = "";
   state.lastSyncedAt = formatNowTimeShort();
-  renderHomeworkViews();
+  renderSyncedViews();
 }
 
-function handleFirebaseStreamPatch(rawData) {
+function handleFirebaseLegacyStreamPatch(rawData) {
   let payload;
   try {
     payload = JSON.parse(rawData);
@@ -993,17 +1529,21 @@ function handleFirebaseStreamPatch(rawData) {
   if (path === "/") {
     Object.keys(data).forEach((key) => {
       if (isValidLessonId(key) && !state.pendingLessonOps.has(key)) {
-        state.homeworkMap[key] = normalizeHomeworkEntry(data[key]);
+        const levelId = getLevelForLessonId(key).id;
+        state.homeworkByLevel[levelId][key] = normalizeHomeworkEntry(data[key]);
       }
     });
+    state.homeworkMap = state.homeworkByLevel[state.activeLevel];
     saveState();
   } else {
-    const lessonMatch = path.match(/^\/(lesson-[1-6])$/);
+    const lessonMatch = path.match(/^\/((?:l2-)?lesson-[1-6])$/);
     if (lessonMatch) {
       const lessonId = lessonMatch[1];
+      const levelId = getLevelForLessonId(lessonId).id;
       if (!state.pendingLessonOps.has(lessonId)) {
-        const merged = { ...getHomeworkEntry(lessonId), ...data };
-        state.homeworkMap[lessonId] = normalizeHomeworkEntry(merged);
+        const prev = state.homeworkByLevel[levelId][lessonId] || createEmptyHomeworkEntry();
+        state.homeworkByLevel[levelId][lessonId] = normalizeHomeworkEntry({ ...prev, ...data });
+        state.homeworkMap = state.homeworkByLevel[state.activeLevel];
         saveState();
       }
     } else {
@@ -1012,34 +1552,62 @@ function handleFirebaseStreamPatch(rawData) {
   }
 
   state.streamConnected = true;
+  state.lastStreamEventAt = Date.now();
   state.syncStatus = "synced";
   state.syncMessage = "";
   state.lastSyncedAt = formatNowTimeShort();
-  renderHomeworkViews();
+  renderSyncedViews();
 }
 
 function connectRealtimeStream() {
   disconnectRealtimeStream();
   if (!state.syncUrl || typeof window.EventSource !== "function") return;
 
-  const es = new window.EventSource(getHomeworkCollectionUrl(state.syncUrl));
+  const isLegacyMode = state.syncRootFallback;
+  const streamUrl = isLegacyMode
+    ? getHomeworkCollectionUrl(state.syncUrl, state.activeLevel)
+    : getRootSyncUrl(state.syncUrl);
+
+  const es = new window.EventSource(streamUrl);
   state.eventSource = es;
 
   es.addEventListener("put", (event) => {
     if (state.eventSource !== es) return;
-    handleFirebaseStreamPut(event.data);
+    if (isLegacyMode) {
+      handleFirebaseLegacyStreamPut(event.data);
+    } else {
+      handleFirebaseRootStreamPut(event.data);
+    }
   });
 
   es.addEventListener("patch", (event) => {
     if (state.eventSource !== es) return;
-    handleFirebaseStreamPatch(event.data);
+    if (isLegacyMode) {
+      handleFirebaseLegacyStreamPatch(event.data);
+    } else {
+      handleFirebaseRootStreamPatch(event.data);
+    }
+  });
+
+  es.addEventListener("keep-alive", () => {
+    if (state.eventSource !== es) return;
+    state.streamConnected = true;
+    state.lastStreamEventAt = Date.now();
   });
 
   const handlePermissionError = () => {
     if (state.eventSource !== es) return;
+    if (!isLegacyMode) {
+      state.syncRootFallback = true;
+      state.syncNeedsRulesUpdate = true;
+      connectRealtimeStream();
+      pullHomeworkFromRemote({ silent: true });
+      return;
+    }
     disconnectRealtimeStream();
     state.syncStatus = "error";
-    state.syncMessage = "Firebase 권한 오류예요. Realtime Database 규칙을 확인해 주세요.";
+    state.syncMessage =
+      "Firebase 권한 오류(401)예요. '연결 설정'에서 최신 규칙을 복사해 Firebase 콘솔에 게시해 주세요.";
     renderSyncBar();
   };
 
@@ -1055,47 +1623,99 @@ function connectRealtimeStream() {
 
 async function pullHomeworkFromRemote({ silent = false } = {}) {
   if (!state.syncUrl) return;
+  const pullStartSeq = state.syncWriteSeq;
   if (!silent) {
     state.syncStatus = "syncing";
     state.syncMessage = "";
     renderSyncBar();
   }
-  try {
-    const [lessonsData, remoteExam] = await Promise.all([
-      fetchRemoteState(state.syncUrl),
-      fetchRemoteExam(state.syncUrl)
-    ]);
-    applyRemoteLessons(lessonsData);
-    if (remoteExam && remoteExam.lastScore !== null) {
-      const localBest = state.examResult?.bestScore;
-      state.examResult = normalizeExamResult({
-        ...remoteExam,
-        bestScore:
-          localBest !== null && localBest !== undefined
-            ? Math.max(localBest, remoteExam.bestScore ?? remoteExam.lastScore)
-            : remoteExam.bestScore
-      });
+
+  if (silent && state.syncRootFallback) {
+    try {
+      const lessonsData = await fetchRemoteState(state.syncUrl, state.activeLevel);
+      if (state.syncWriteSeq !== pullStartSeq) return;
+      applyRemoteLessonsForLevel(state.activeLevel, lessonsData);
       saveState();
+      state.syncStatus = "synced";
+      state.syncMessage = "";
+      state.lastSyncedAt = formatNowTimeShort();
+      renderSyncedViews();
+    } catch {
+      // Keep current sync indicator if a silent background poll fails
     }
+    return;
+  }
+
+  try {
+    const rootData = await fetchRemoteRootState(state.syncUrl);
+    if (state.syncWriteSeq !== pullStartSeq) return;
+    const wasFallback = state.syncRootFallback;
+    state.syncRootFallback = false;
+    state.syncNeedsRulesUpdate = false;
+    applyRemoteRootSnapshot(rootData);
     state.syncStatus = "synced";
     state.syncMessage = "";
     state.lastSyncedAt = formatNowTimeShort();
-    renderHomeworkViews();
-  } catch {
+    if (wasFallback) {
+      connectRealtimeStream();
+    }
+    renderSyncedViews();
+  } catch (err) {
+    if (state.syncWriteSeq !== pullStartSeq) return;
+    if (err && (err.status === 401 || err.status === 403)) {
+      const wasFallback = state.syncRootFallback;
+      state.syncRootFallback = true;
+      state.syncNeedsRulesUpdate = true;
+      try {
+        const [lessonsData, remoteExam, remoteCards] = await Promise.all([
+          fetchRemoteState(state.syncUrl, state.activeLevel),
+          fetchRemoteExam(state.syncUrl, state.activeLevel),
+          fetchRemoteCards(state.syncUrl)
+        ]);
+        if (state.syncWriteSeq !== pullStartSeq) return;
+        applyRemoteLessonsForLevel(state.activeLevel, lessonsData);
+        if (remoteExam && remoteExam.lastScore !== null) {
+          applyRemoteExamForLevel(state.activeLevel, remoteExam);
+        }
+        if (remoteCards !== null) {
+          applyRemoteCards(remoteCards);
+        }
+        saveState();
+        state.syncStatus = "synced";
+        state.syncMessage = "";
+        state.lastSyncedAt = formatNowTimeShort();
+        if (!wasFallback) {
+          connectRealtimeStream();
+        }
+        renderSyncedViews();
+        return;
+      } catch (fallbackErr) {
+        if (!silent || state.syncStatus !== "synced") {
+          state.syncStatus = "error";
+          state.syncMessage = formatSyncErrorMessage(fallbackErr);
+          renderSyncBar();
+        }
+        return;
+      }
+    }
+
     if (!silent || state.syncStatus !== "synced") {
       state.syncStatus = "error";
-      state.syncMessage = "Firebase 연결을 확인하지 못했어요. 새로고침을 눌러 다시 시도하세요.";
+      state.syncMessage = formatSyncErrorMessage(err);
       renderSyncBar();
     }
   }
 }
 
 async function saveLessonHomeworkEntry(lessonId, rawEntry) {
+  state.syncWriteSeq += 1;
   const opToken = (state.pendingLessonOps.get(lessonId) || 0) + 1;
   state.pendingLessonOps.set(lessonId, opToken);
+  const targetLevelId = getLevelForLessonId(lessonId).id;
 
   const nextEntry = normalizeHomeworkEntry(rawEntry);
-  state.homeworkMap[lessonId] = nextEntry;
+  state.homeworkByLevel[targetLevelId][lessonId] = nextEntry;
+  state.homeworkMap = state.homeworkByLevel[state.activeLevel];
   saveState();
   renderHeaderAndNav();
   renderExamBanner();
@@ -1115,18 +1735,25 @@ async function saveLessonHomeworkEntry(lessonId, rawEntry) {
     const savedEntry = await putLessonRemote(state.syncUrl, lessonId, nextEntry);
     if (state.pendingLessonOps.get(lessonId) === opToken) {
       state.pendingLessonOps.delete(lessonId);
-      state.homeworkMap[lessonId] = savedEntry;
+      state.homeworkByLevel[targetLevelId][lessonId] = savedEntry;
+      state.homeworkMap = state.homeworkByLevel[state.activeLevel];
       saveState();
       state.syncStatus = "synced";
       state.syncMessage = "";
       state.lastSyncedAt = formatNowTimeShort();
-      renderHomeworkViews();
+      renderSyncedViews();
     }
-  } catch {
+  } catch (err) {
     if (state.pendingLessonOps.get(lessonId) === opToken) {
       state.pendingLessonOps.delete(lessonId);
       state.syncStatus = "error";
-      state.syncMessage = "Firebase 저장에 실패했어요. 잠시 후 새로고침을 눌러 확인해 주세요.";
+      state.syncMessage = formatSyncErrorMessage(
+        err,
+        "Firebase 저장에 실패했어요. 잠시 후 새로고침을 눌러 확인해 주세요."
+      );
+      if (err && (err.status === 401 || err.status === 403)) {
+        state.syncNeedsRulesUpdate = true;
+      }
       renderSyncBar();
     }
   }
@@ -1247,8 +1874,10 @@ function setActiveLevel(levelId) {
   renderAll();
 
   if (state.syncUrl) {
-    pullHomeworkFromRemote({ silent: false });
-    connectRealtimeStream();
+    if (state.syncRootFallback || !state.streamConnected) {
+      pullHomeworkFromRemote({ silent: false });
+      connectRealtimeStream();
+    }
   }
 }
 
@@ -1885,9 +2514,7 @@ function renderQuizPanel() {
       if (opt.id === q.target.id) {
         quiz.score += 1;
       } else {
-        state.reviewSet.add(q.target.id);
-        state.masteredSet.delete(q.target.id);
-        saveState();
+        syncCardStatusChange(q.target.id, "review");
         renderHeaderAndNav();
         renderUnitBanner();
         renderFlashcards();
@@ -2466,9 +3093,7 @@ function renderImageryPanel() {
       goodBtn.className = "imagery-primary-btn";
       goodBtn.textContent = "잘 떠올렸어요 · 다음";
       goodBtn.addEventListener("click", () => {
-        state.masteredSet.add(item.id);
-        state.reviewSet.delete(item.id);
-        saveState();
+        syncCardStatusChange(item.id, "mastered");
         clearImageryTimer();
         state.imagery.index = (state.imagery.index + 1) % items.length;
         state.imagery.revealed = false;
@@ -2482,9 +3107,7 @@ function renderImageryPanel() {
       retryBtn.className = "imagery-secondary-btn";
       retryBtn.textContent = "다시 볼래요 · 다음";
       retryBtn.addEventListener("click", () => {
-        state.reviewSet.add(item.id);
-        state.masteredSet.delete(item.id);
-        saveState();
+        syncCardStatusChange(item.id, "review");
         clearImageryTimer();
         state.imagery.index = (state.imagery.index + 1) % items.length;
         state.imagery.revealed = false;
@@ -2544,14 +3167,7 @@ function renderImageryPanel() {
     btn.addEventListener("click", () => {
       if (state.imagery.matchSelectedId !== null) return;
       state.imagery.matchSelectedId = opt.id;
-      if (opt.id === item.id) {
-        state.masteredSet.add(item.id);
-        state.reviewSet.delete(item.id);
-      } else {
-        state.reviewSet.add(item.id);
-        state.masteredSet.delete(item.id);
-      }
-      saveState();
+      syncCardStatusChange(item.id, opt.id === item.id ? "mastered" : "review");
       speakSingle(item.en, "imagery-prompt");
       renderHeaderAndNav();
       renderUnitBanner();
@@ -3005,6 +3621,9 @@ function setSyncModalFeedback(message, tone = "info") {
 function renderSyncModalState() {
   if (!els.syncShareBox || !els.inputSyncUrl) return;
   els.inputSyncUrl.value = state.syncUrl || "";
+  if (els.syncRulesNotice) {
+    els.syncRulesNotice.hidden = !(state.syncUrl && state.syncNeedsRulesUpdate);
+  }
   if (state.syncUrl) {
     els.syncShareBox.hidden = false;
     els.inputShareLink.value = buildShareLink(state.syncUrl);
@@ -3040,20 +3659,31 @@ function startSyncPolling() {
   state.pollTimerId = window.setInterval(() => {
     if (!state.syncUrl) return;
     if (document.visibilityState !== "visible") return;
-    if (state.streamConnected) return;
-    if (state.pendingLessonOps.size > 0) return;
-    pullHomeworkFromRemote({ silent: true });
-  }, 15000);
+    if (state.pendingLessonOps.size > 0 || state.pendingCardOps.size > 0) return;
+
+    const staleStream =
+      !state.streamConnected ||
+      (state.lastStreamEventAt > 0 && Date.now() - state.lastStreamEventAt > 35000);
+
+    if (staleStream) {
+      pullHomeworkFromRemote({ silent: true });
+      connectRealtimeStream();
+    }
+  }, 10000);
 }
 
-function triggerVisibilityPull() {
+function triggerVisibilityPull({ forceReconnect = false } = {}) {
   if (!state.syncUrl) return;
-  if (state.pendingLessonOps.size > 0) return;
+  if (state.pendingLessonOps.size > 0 || state.pendingCardOps.size > 0) return;
   const now = Date.now();
-  if (now - state.lastVisibilityPullAt < 2500) return;
+  if (!forceReconnect && now - state.lastVisibilityPullAt < 2500) return;
   state.lastVisibilityPullAt = now;
   pullHomeworkFromRemote({ silent: true });
-  if (!state.streamConnected) {
+  const staleStream =
+    forceReconnect ||
+    !state.streamConnected ||
+    (state.lastStreamEventAt > 0 && now - state.lastStreamEventAt > 20000);
+  if (staleStream) {
     connectRealtimeStream();
   }
 }
@@ -3120,23 +3750,14 @@ function markCurrentCard(status) {
   const item = cards[state.cardIndex];
   if (!item) return;
 
+  let nextStatus = null;
   if (status === "mastered") {
-    if (state.masteredSet.has(item.id)) {
-      state.masteredSet.delete(item.id);
-    } else {
-      state.masteredSet.add(item.id);
-      state.reviewSet.delete(item.id);
-    }
+    nextStatus = state.masteredSet.has(item.id) ? null : "mastered";
   } else if (status === "review") {
-    if (state.reviewSet.has(item.id)) {
-      state.reviewSet.delete(item.id);
-    } else {
-      state.reviewSet.add(item.id);
-      state.masteredSet.delete(item.id);
-    }
+    nextStatus = state.reviewSet.has(item.id) ? null : "review";
   }
 
-  saveState();
+  syncCardStatusChange(item.id, nextStatus);
   renderHeaderAndNav();
   renderUnitBanner();
   renderFlashcards();
@@ -3144,13 +3765,8 @@ function markCurrentCard(status) {
 }
 
 function toggleMasteredFromList(itemId) {
-  if (state.masteredSet.has(itemId)) {
-    state.masteredSet.delete(itemId);
-  } else {
-    state.masteredSet.add(itemId);
-    state.reviewSet.delete(itemId);
-  }
-  saveState();
+  const nextStatus = state.masteredSet.has(itemId) ? null : "mastered";
+  syncCardStatusChange(itemId, nextStatus);
   renderHeaderAndNav();
   renderUnitBanner();
   renderFlashcards();
@@ -3224,69 +3840,135 @@ if (els.btnSaveSyncUrl) {
     setSyncModalFeedback("Firebase 연결을 확인하고 있어요...", "info");
 
     try {
-      const remoteLessons = await fetchRemoteState(validUrl);
-      const lessonsToMerge = getActiveLessons().map((lesson) => {
-        const local = getHomeworkEntry(lesson.id);
-        const remote = normalizeHomeworkEntry(remoteLessons[lesson.id]);
-        const localHasData = local.checked || local.lastScore !== null;
-        if (!localHasData) return null;
+      const rootData = await fetchRemoteRootState(validUrl);
+      const nextRoot = {
+        homework: rootData.homework && typeof rootData.homework === "object" ? { ...rootData.homework } : {},
+        homework_l2:
+          rootData.homework_l2 && typeof rootData.homework_l2 === "object"
+            ? { ...rootData.homework_l2 }
+            : {},
+        exam: rootData.exam && typeof rootData.exam === "object" ? { ...rootData.exam } : null,
+        exam_l2:
+          rootData.exam_l2 && typeof rootData.exam_l2 === "object" ? { ...rootData.exam_l2 } : null,
+        cards: rootData.cards && typeof rootData.cards === "object" ? { ...rootData.cards } : {}
+      };
 
-        const mergedChecked = remote.checked || local.checked;
-        const needsCheckPush = mergedChecked && !remote.checked;
-        const needsScorePush =
-          local.lastScore !== null &&
-          (remote.lastScore === null ||
-            (local.bestScore !== null &&
-              (remote.bestScore === null || local.bestScore > remote.bestScore)));
+      const lessonsToMerge = [];
+      LEVELS.forEach((level) => {
+        const hwKey = level.id === "level-2" ? "homework_l2" : "homework";
+        const localMap = state.homeworkByLevel[level.id] || {};
+        const remoteMap = nextRoot[hwKey];
+        level.lessons.forEach((lesson) => {
+          const local = normalizeHomeworkEntry(localMap[lesson.id]);
+          const remote = normalizeHomeworkEntry(remoteMap[lesson.id]);
+          const localHasData = local.checked || local.lastScore !== null;
+          if (!localHasData) return;
 
-        if (!needsCheckPush && !needsScorePush) return null;
+          const mergedChecked = remote.checked || local.checked;
+          const needsCheckPush = mergedChecked && !remote.checked;
+          const needsScorePush =
+            local.lastScore !== null &&
+            (remote.lastScore === null ||
+              (local.bestScore !== null &&
+                (remote.bestScore === null || local.bestScore > remote.bestScore)));
 
-        const lastScore =
-          remote.lastScore !== null
-            ? local.lastScore !== null &&
-              (remote.bestScore === null || local.bestScore > remote.bestScore)
-              ? local.lastScore
-              : remote.lastScore
-            : local.lastScore;
-        const bestScore =
-          local.bestScore !== null && remote.bestScore !== null
-            ? Math.max(local.bestScore, remote.bestScore)
-            : local.bestScore !== null
-              ? local.bestScore
-              : remote.bestScore;
-        const totalQuestions =
-          remote.totalQuestions > 0 ? remote.totalQuestions : local.totalQuestions;
+          if (!needsCheckPush && !needsScorePush) return;
 
-        return {
-          lessonId: lesson.id,
-          payload: {
-            checked: mergedChecked,
-            source: needsCheckPush
-              ? local.source || "직접 체크"
-              : remote.source || local.source || "퀴즈 도전",
-            updatedAt: remote.updatedAt || local.updatedAt || formatNowTimestampKst(),
-            lastScore,
-            bestScore,
-            totalQuestions
-          }
-        };
-      }).filter(Boolean);
+          const lastScore =
+            remote.lastScore !== null
+              ? local.lastScore !== null &&
+                (remote.bestScore === null || local.bestScore > remote.bestScore)
+                ? local.lastScore
+                : remote.lastScore
+              : local.lastScore;
+          const bestScore =
+            local.bestScore !== null && remote.bestScore !== null
+              ? Math.max(local.bestScore, remote.bestScore)
+              : local.bestScore !== null
+                ? local.bestScore
+                : remote.bestScore;
+          const totalQuestions =
+            remote.totalQuestions > 0 ? remote.totalQuestions : local.totalQuestions;
+
+          lessonsToMerge.push({
+            hwKey,
+            lessonId: lesson.id,
+            payload: {
+              checked: mergedChecked,
+              source: needsCheckPush
+                ? local.source || "직접 체크"
+                : remote.source || local.source || "퀴즈 도전",
+              updatedAt: remote.updatedAt || local.updatedAt || formatNowTimestampKst(),
+              lastScore,
+              bestScore,
+              totalQuestions
+            }
+          });
+        });
+      });
 
       if (lessonsToMerge.length > 0) {
         const mergedEntries = await Promise.all(
-          lessonsToMerge.map(async ({ lessonId, payload }) => {
+          lessonsToMerge.map(async ({ hwKey, lessonId, payload }) => {
             const saved = await putLessonRemote(validUrl, lessonId, payload);
-            return [lessonId, saved];
+            return [hwKey, lessonId, saved];
           })
         );
-        mergedEntries.forEach(([lessonId, saved]) => {
-          remoteLessons[lessonId] = saved;
+        mergedEntries.forEach(([hwKey, lessonId, saved]) => {
+          nextRoot[hwKey][lessonId] = saved;
         });
       }
 
+      for (const level of LEVELS) {
+        const examKey = level.id === "level-2" ? "exam_l2" : "exam";
+        const localExam = state.examResultByLevel[level.id] || createEmptyExamResult();
+        const remoteExam = normalizeExamResult(nextRoot[examKey]);
+        const needsExamPush =
+          localExam.lastScore !== null &&
+          (remoteExam.lastScore === null ||
+            (localExam.bestScore !== null &&
+              (remoteExam.bestScore === null || localExam.bestScore > remoteExam.bestScore)));
+        if (needsExamPush) {
+          const mergedExam = normalizeExamResult({
+            lastScore: localExam.lastScore,
+            bestScore:
+              remoteExam.bestScore !== null
+                ? Math.max(localExam.bestScore ?? localExam.lastScore, remoteExam.bestScore)
+                : localExam.bestScore,
+            totalQuestions: localExam.totalQuestions || EXAM_TOTAL_QUESTIONS,
+            passed: localExam.passed || remoteExam.passed,
+            updatedAt: localExam.updatedAt || formatNowTimestampKst()
+          });
+          const res = await putExamRemote(validUrl, mergedExam, level.id);
+          if (res.ok) {
+            nextRoot[examKey] = mergedExam;
+          }
+        }
+      }
+
+      const cardsDelta = {};
+      state.masteredSet.forEach((cardId) => {
+        if (ALL_CARD_ID_SET.has(cardId) && !nextRoot.cards[cardId]) {
+          cardsDelta[cardId] = "mastered";
+          nextRoot.cards[cardId] = "mastered";
+        }
+      });
+      state.reviewSet.forEach((cardId) => {
+        if (ALL_CARD_ID_SET.has(cardId) && !nextRoot.cards[cardId]) {
+          cardsDelta[cardId] = "review";
+          nextRoot.cards[cardId] = "review";
+        }
+      });
+      if (Object.keys(cardsDelta).length > 0) {
+        await patchCardsRemote(validUrl, cardsDelta);
+      }
+
       state.syncUrl = validUrl;
+      state.syncRootFallback = false;
+      state.syncNeedsRulesUpdate = false;
       saveSyncUrl(validUrl);
-      applyRemoteLessons(remoteLessons);
+      syncLocationHash(validUrl);
+      applyRemoteRootSnapshot(nextRoot);
       state.syncStatus = "synced";
       state.syncMessage = "";
       state.lastSyncedAt = formatNowTimeShort();
@@ -3296,12 +3978,98 @@ if (els.btnSaveSyncUrl) {
       renderAll();
       startSyncPolling();
       setSyncModalFeedback(
-        "연결 완료! 이제 찬하와 부모님 기기에서 숙제 체크와 맞힌 개수가 실시간으로 함께 보입니다.",
+        "연결 완료! 이제 찬하와 부모님 기기에서 Level 1·2 숙제 체크, 맞힌 개수, 종합 시험 점수, 외운 카드가 실시간으로 함께 보입니다.",
         "success"
       );
-    } catch {
+    } catch (rootErr) {
+      if (rootErr && (rootErr.status === 401 || rootErr.status === 403)) {
+        try {
+          const remoteL1 = await fetchRemoteState(validUrl, "level-1");
+          const l1Map = state.homeworkByLevel["level-1"] || {};
+          const l1ToMerge = LESSONS.map((lesson) => {
+            const local = normalizeHomeworkEntry(l1Map[lesson.id]);
+            const remote = normalizeHomeworkEntry(remoteL1[lesson.id]);
+            const localHasData = local.checked || local.lastScore !== null;
+            if (!localHasData) return null;
+
+            const mergedChecked = remote.checked || local.checked;
+            const needsCheckPush = mergedChecked && !remote.checked;
+            const needsScorePush =
+              local.lastScore !== null &&
+              (remote.lastScore === null ||
+                (local.bestScore !== null &&
+                  (remote.bestScore === null || local.bestScore > remote.bestScore)));
+
+            if (!needsCheckPush && !needsScorePush) return null;
+
+            return {
+              lessonId: lesson.id,
+              payload: {
+                checked: mergedChecked,
+                source: needsCheckPush
+                  ? local.source || "직접 체크"
+                  : remote.source || local.source || "퀴즈 도전",
+                updatedAt: remote.updatedAt || local.updatedAt || formatNowTimestampKst(),
+                lastScore: remote.lastScore !== null ? remote.lastScore : local.lastScore,
+                bestScore:
+                  local.bestScore !== null && remote.bestScore !== null
+                    ? Math.max(local.bestScore, remote.bestScore)
+                    : local.bestScore ?? remote.bestScore,
+                totalQuestions:
+                  remote.totalQuestions > 0 ? remote.totalQuestions : local.totalQuestions
+              }
+            };
+          }).filter(Boolean);
+
+          if (l1ToMerge.length > 0) {
+            const savedList = await Promise.all(
+              l1ToMerge.map(async ({ lessonId, payload }) => {
+                const saved = await putLessonRemote(validUrl, lessonId, payload);
+                return [lessonId, saved];
+              })
+            );
+            savedList.forEach(([lessonId, saved]) => {
+              remoteL1[lessonId] = saved;
+            });
+          }
+
+          state.syncUrl = validUrl;
+          state.syncRootFallback = true;
+          state.syncNeedsRulesUpdate = true;
+          saveSyncUrl(validUrl);
+          syncLocationHash(validUrl);
+          applyRemoteLessonsForLevel("level-1", remoteL1);
+          saveState();
+          state.syncStatus = "synced";
+          state.syncMessage = "";
+          state.lastSyncedAt = formatNowTimeShort();
+
+          connectRealtimeStream();
+          renderSyncModalState();
+          renderAll();
+          startSyncPolling();
+          setSyncModalFeedback(
+            "기본 연결 완료! 구버전 Firebase 규칙이라 Level 1 숙제만 동기화됩니다. 아래 '최신 Firebase 규칙 복사'를 Firebase 콘솔에 게시해 주세요.",
+            "info"
+          );
+          return;
+        } catch (fallbackErr) {
+          setSyncModalFeedback(
+            formatSyncErrorMessage(
+              fallbackErr,
+              "연결에 실패했어요. Firebase Realtime Database 주소와 규칙을 확인해 주세요."
+            ),
+            "error"
+          );
+          return;
+        }
+      }
+
       setSyncModalFeedback(
-        "연결에 실패했어요. Firebase Realtime Database 주소와 규칙(database.rules.json)을 확인해 주세요.",
+        formatSyncErrorMessage(
+          rootErr,
+          "연결에 실패했어요. Firebase Realtime Database 주소와 규칙을 확인해 주세요."
+        ),
         "error"
       );
     } finally {
@@ -3315,13 +4083,15 @@ if (els.btnCopyShareLink) {
     const shareLink = els.inputShareLink.value;
     if (!shareLink) return;
     let copied = false;
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-      try {
-        await navigator.clipboard.writeText(shareLink);
-        copied = true;
-      } catch {
-        copied = false;
-      }
+    const clipPromise =
+      navigator.clipboard && typeof navigator.clipboard.writeText === "function"
+        ? navigator.clipboard.writeText(shareLink).then(
+            () => true,
+            () => false
+          )
+        : null;
+    if (clipPromise) {
+      copied = await clipPromise;
     }
     if (!copied) {
       els.inputShareLink.select();
@@ -3340,6 +4110,43 @@ if (els.btnCopyShareLink) {
   });
 }
 
+if (els.btnCopyFirebaseRules) {
+  els.btnCopyFirebaseRules.addEventListener("click", async () => {
+    let copied = false;
+    const clipPromise =
+      navigator.clipboard && typeof navigator.clipboard.writeText === "function"
+        ? navigator.clipboard.writeText(FIREBASE_RULES_TEMPLATE).then(
+            () => true,
+            () => false
+          )
+        : null;
+    if (clipPromise) {
+      copied = await clipPromise;
+    }
+    if (!copied) {
+      const ta = document.createElement("textarea");
+      ta.value = FIREBASE_RULES_TEMPLATE;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.append(ta);
+      ta.select();
+      try {
+        copied = document.execCommand("copy");
+      } catch {
+        copied = false;
+      }
+      ta.remove();
+    }
+    setSyncModalFeedback(
+      copied
+        ? "최신 Firebase 규칙을 복사했어요! Firebase 콘솔 → Realtime Database → 규칙 탭에 붙여 넣고 '게시'를 눌러 주세요."
+        : "복사에 실패했어요. 저장소의 firebase/database.rules.json 파일 내용을 복사해 주세요.",
+      copied ? "success" : "error"
+    );
+  });
+}
+
 if (els.btnDisconnectSync) {
   els.btnDisconnectSync.addEventListener("click", () => {
     disconnectRealtimeStream();
@@ -3348,7 +4155,10 @@ if (els.btnDisconnectSync) {
     state.syncStatus = "disconnected";
     state.syncMessage = "";
     state.lastSyncedAt = "";
+    state.syncRootFallback = false;
+    state.syncNeedsRulesUpdate = false;
     saveSyncUrl("");
+    syncLocationHash("");
     renderSyncModalState();
     renderSyncBar();
     setSyncModalFeedback("Firebase 연결을 해제했어요. 이 기기에만 저장됩니다.", "info");
@@ -3369,14 +4179,19 @@ els.btnResetUnit.addEventListener("click", () => {
   disarmResetButton();
   stopSpeech();
   const lesson = getActiveLesson();
+  const cardDeletes = {};
   lesson.items.forEach((item) => {
     state.masteredSet.delete(item.id);
     state.reviewSet.delete(item.id);
+    if (ALL_CARD_ID_SET.has(item.id)) {
+      cardDeletes[item.id] = null;
+    }
   });
   state.quiz = null;
   state.sentences = null;
   resetCardOrderForLesson(false);
   saveState();
+  syncCardStatusesBatch(cardDeletes);
   resetLessonHomework(lesson.id);
   renderAll();
 });
@@ -3535,12 +4350,32 @@ document.addEventListener("keydown", (event) => {
 });
 
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") {
-    triggerVisibilityPull();
+  if (document.visibilityState === "hidden") {
+    state.lastHiddenAt = Date.now();
+  } else if (document.visibilityState === "visible") {
+    const wasHiddenLong = state.lastHiddenAt > 0 && Date.now() - state.lastHiddenAt > 3000;
+    triggerVisibilityPull({ forceReconnect: wasHiddenLong });
   }
 });
 
-window.addEventListener("focus", triggerVisibilityPull);
+window.addEventListener("focus", () => triggerVisibilityPull());
+window.addEventListener("pageshow", () => triggerVisibilityPull({ forceReconnect: true }));
+window.addEventListener("online", () => triggerVisibilityPull({ forceReconnect: true }));
+window.addEventListener("hashchange", () => {
+  const fromHash = extractSyncUrlFromLocation();
+  if (!fromHash) return;
+  if (fromHash === state.syncUrl && state.syncStatus === "synced" && state.streamConnected) return;
+  state.syncUrl = fromHash;
+  state.syncRootFallback = false;
+  state.syncNeedsRulesUpdate = false;
+  saveSyncUrl(fromHash);
+  pullHomeworkFromRemote({ silent: false });
+  connectRealtimeStream();
+  startSyncPolling();
+  if (els.syncModalBackdrop && !els.syncModalBackdrop.hidden) {
+    renderSyncModalState();
+  }
+});
 
 // Initialize
 resetCardOrderForLesson(false);

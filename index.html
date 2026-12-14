@@ -19,7 +19,7 @@
     href="https://fonts.googleapis.com/css2?family=Lexend:wght@500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./styles.css?v=4" />
+  <link rel="stylesheet" href="./styles.css?v=5" />
 </head>
 <body>
   <div class="app-shell">
@@ -469,7 +469,7 @@
     </main>
 
     <footer class="site-footer">
-      <p>학습 기록은 이 기기에 자동 저장되며, Firebase를 연결하면 찬하와 부모님 기기에서 숙제 확인 체크와 맞힌 개수가 실시간으로 함께 보입니다.</p>
+      <p>학습 기록은 이 기기에 자동 저장되며, Firebase를 연결하면 찬하와 부모님 기기에서 숙제 확인 체크, 퀴즈·시험 점수, 외운 카드가 실시간으로 함께 보입니다.</p>
     </footer>
 
     <!-- Firebase 실시간 동기화 설정 모달 -->
@@ -495,7 +495,7 @@
         </div>
 
         <p class="sync-modal-desc">
-          Firebase Realtime Database 주소를 한 번 연결하면 찬하 기기와 부모님 기기에서 숙제 확인 체크와 퀴즈 맞힌 개수가 새로고침 없이 실시간으로 함께 보입니다.
+          Firebase Realtime Database 주소를 한 번 연결하면 찬하 기기와 부모님 기기에서 <strong>Level 1·2 숙제 체크, 퀴즈 맞힌 개수, 종합 시험 점수, 외운 카드</strong>가 새로고침 없이 실시간으로 함께 보입니다.
         </p>
 
         <div class="sync-form-group">
@@ -516,6 +516,10 @@
         </div>
 
         <p id="sync-modal-feedback" class="sync-modal-feedback" aria-live="polite" hidden></p>
+
+        <div id="sync-rules-notice" class="sync-rules-notice" hidden>
+          현재 구버전 Firebase 규칙이 적용되어 Level 1 기본 숙제만 동기화되고 있습니다. 아래 <strong>최신 Firebase 규칙 복사</strong> 버튼을 눌러 Firebase 콘솔 <strong>Realtime Database → 규칙</strong>에 붙여 넣고 게시하면 Level 2·종합 시험·외운 카드까지 모두 실시간 동기화됩니다.
+        </div>
 
         <div id="sync-share-box" class="sync-share-box" hidden>
           <p class="sync-share-title">다른 기기(찬하 태블릿·부모님 폰)에 연결하기</p>
@@ -547,7 +551,10 @@
             <li><a href="https://console.firebase.google.com/" target="_blank" rel="noopener noreferrer">Firebase 콘솔</a>에서 프로젝트를 만듭니다.</li>
             <li>왼쪽 메뉴 <strong>빌드 → Realtime Database → 데이터베이스 만들기</strong>를 선택합니다(싱가포르 등 가까운 리전).</li>
             <li>
-              <strong>규칙</strong> 탭에 저장소의 <code>firebase/database.rules.json</code> 규칙을 붙여 넣고 <strong>게시</strong>합니다.
+              <strong>규칙</strong> 탭에 아래 최신 규칙을 붙여 넣고 <strong>게시</strong>합니다.<br />
+              <button type="button" class="sync-rules-copy-btn" id="btn-copy-firebase-rules">
+                최신 Firebase 규칙 복사
+              </button>
             </li>
             <li>
               <strong>데이터</strong> 탭 상단의 <code>https://...firebasedatabase.app</code> 주소를 복사해 위에 붙여 넣으세요(설정 코드 <code>databaseURL</code> 줄 그대로 붙여 넣어도 자동 인식됩니다).
@@ -584,6 +591,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=4"></script>
+  <script type="module" src="./app.js?v=5"></script>
 </body>
 </html>
