@@ -335,6 +335,7 @@ const state = {
   resetArmed: false,
   resetTimerId: null,
   quiz: null,
+  sentences: null,
   imagery: {
     submode: "recall", // "recall" | "match"
     index: 0,
@@ -415,12 +416,15 @@ const els = {
   btnResetUnit: document.getElementById("btn-reset-unit"),
   tabFlashcards: document.getElementById("tab-flashcards"),
   tabImagery: document.getElementById("tab-imagery"),
+  tabSentences: document.getElementById("tab-sentences"),
   tabList: document.getElementById("tab-list"),
   tabQuiz: document.getElementById("tab-quiz"),
   panelFlashcards: document.getElementById("panel-flashcards"),
   panelImagery: document.getElementById("panel-imagery"),
+  panelSentences: document.getElementById("panel-sentences"),
   panelList: document.getElementById("panel-list"),
   panelQuiz: document.getElementById("panel-quiz"),
+  sentencesBox: document.getElementById("sentences-box"),
   btnImageryRecall: document.getElementById("btn-imagery-recall"),
   btnImageryMatch: document.getElementById("btn-imagery-match"),
   imageryCounter: document.getElementById("imagery-counter"),
@@ -1232,6 +1236,7 @@ function setActiveLevel(levelId) {
   state.examResult = state.examResultByLevel[targetLevel.id];
   state.activeLessonId = state.activeLessonByLevel[targetLevel.id] || targetLevel.lessons[0].id;
   state.quiz = null;
+  state.sentences = null;
   state.imagery.index = 0;
   state.imagery.revealed = false;
   state.imagery.matchSelectedId = null;
@@ -1453,6 +1458,7 @@ function renderModeTabs() {
   const tabs = [
     { key: "flashcards", tab: els.tabFlashcards, panel: els.panelFlashcards },
     { key: "imagery", tab: els.tabImagery, panel: els.panelImagery },
+    { key: "sentences", tab: els.tabSentences, panel: els.panelSentences },
     { key: "list", tab: els.tabList, panel: els.panelList },
     { key: "quiz", tab: els.tabQuiz, panel: els.panelQuiz }
   ];
@@ -2582,6 +2588,388 @@ function renderImageryPanel() {
   }
 }
 
+function tokenizeSentenceForBlocks(rawEn) {
+  const trimmed = String(rawEn || "").trim();
+  const punctMatch = trimmed.match(/([.!?])$/);
+  const endingPunct = punctMatch ? punctMatch[1] : ".";
+  const body = punctMatch ? trimmed.slice(0, -1).trim() : trimmed;
+  const targetWords = body.split(/\s+/).filter(Boolean);
+  return { targetWords, endingPunct };
+}
+
+function createShuffledWordBlocks(targetWords) {
+  const ordered = targetWords.map((text, idx) => ({ id: idx, text }));
+  if (ordered.length <= 1) return ordered;
+  if (ordered.length === 2) {
+    return [ordered[1], ordered[0]];
+  }
+  let shuffled = shuffleArray(ordered);
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const sameOrder = shuffled.every((b, idx) => b.text === targetWords[idx]);
+    if (!sameOrder) break;
+    shuffled = shuffleArray(ordered);
+  }
+  return shuffled;
+}
+
+function buildSentenceSessionForLesson(lesson) {
+  const exprPuzzles = lesson.items
+    .filter((item) => item.type === "expression")
+    .map((item) => {
+      const { targetWords, endingPunct } = tokenizeSentenceForBlocks(item.en);
+      return {
+        sourceId: item.id,
+        badge: "핵심 표현",
+        emoji: item.emoji,
+        en: item.en,
+        ko: item.ko,
+        tip: item.tip,
+        targetWords,
+        endingPunct,
+        bankBlocks: createShuffledWordBlocks(targetWords),
+        placedIds: [],
+        status: "idle", // "idle" | "wrong" | "solved"
+        hadMistake: false
+      };
+    });
+
+  const shortWordExamples = lesson.items
+    .filter(
+      (item) =>
+        item.type === "word" &&
+        item.exampleEn &&
+        !/[.!?].+[.!?]/.test(item.exampleEn) &&
+        item.exampleEn.trim().split(/\s+/).length >= 3 &&
+        item.exampleEn.trim().split(/\s+/).length <= 7
+    )
+    .slice(0, 2)
+    .map((item) => {
+      const { targetWords, endingPunct } = tokenizeSentenceForBlocks(item.exampleEn);
+      return {
+        sourceId: item.id,
+        badge: "단원 예문",
+        emoji: item.emoji,
+        en: item.exampleEn,
+        ko: item.exampleKo,
+        tip: `"${item.en}"(${item.ko}) 단어가 들어간 문장이에요. 영어 어순을 소리 내어 읽어 보세요!`,
+        targetWords,
+        endingPunct,
+        bankBlocks: createShuffledWordBlocks(targetWords),
+        placedIds: [],
+        status: "idle",
+        hadMistake: false
+      };
+    });
+
+  return {
+    lessonId: lesson.id,
+    puzzles: [...exprPuzzles, ...shortWordExamples],
+    index: 0,
+    solvedCount: 0,
+    firstTryCount: 0,
+    finished: false
+  };
+}
+
+function renderSentencesPanel() {
+  if (!els.sentencesBox) return;
+  const lesson = getActiveLesson();
+  if (!state.sentences || state.sentences.lessonId !== lesson.id) {
+    state.sentences = buildSentenceSessionForLesson(lesson);
+  }
+
+  const session = state.sentences;
+  els.sentencesBox.innerHTML = "";
+
+  if (!session.puzzles.length) return;
+
+  if (session.finished) {
+    const result = document.createElement("div");
+    result.className = "quiz-result";
+
+    const badge = document.createElement("div");
+    badge.className = "quiz-stamp-earned";
+    badge.textContent = "문장 블록 놀이 완료! 어순 감각 쑥쑥";
+    result.append(badge);
+
+    const title = document.createElement("h3");
+    title.textContent = `Lesson ${lesson.number} 문장 ${session.puzzles.length}개를 모두 완성했어요!`;
+
+    const desc = document.createElement("p");
+    desc.textContent = `한 번에 맞힌 문장: ${session.firstTryCount} / ${session.puzzles.length} · 문장 순서를 입으로 소리 내어 읽으면 자연스럽게 문법 감각이 쌓여요.`;
+
+    const retryBtn = document.createElement("button");
+    retryBtn.type = "button";
+    retryBtn.className = "quiz-restart-btn";
+    retryBtn.textContent = "다시 섞어서 연습하기";
+    retryBtn.addEventListener("click", () => {
+      state.sentences = buildSentenceSessionForLesson(lesson);
+      renderSentencesPanel();
+    });
+
+    result.append(title, desc, retryBtn);
+    els.sentencesBox.append(result);
+    return;
+  }
+
+  const puzzle = session.puzzles[session.index];
+  const blockById = new Map(puzzle.bankBlocks.map((b) => [b.id, b]));
+  const isSolved = puzzle.status === "solved";
+
+  const header = document.createElement("div");
+  header.className = "quiz-header";
+
+  const prog = document.createElement("span");
+  prog.className = "quiz-progress-text";
+  prog.textContent = `문장 ${session.index + 1} / ${session.puzzles.length}`;
+
+  const scorePill = document.createElement("span");
+  scorePill.className = "quiz-score-pill";
+  scorePill.textContent = `완성한 문장: ${session.solvedCount} / ${session.puzzles.length}`;
+
+  header.append(prog, scorePill);
+
+  const promptCard = document.createElement("div");
+  promptCard.className = "sentence-prompt-card";
+
+  const badgeRow = document.createElement("div");
+  badgeRow.className = "sentence-badge-row";
+
+  const sourcePill = document.createElement("span");
+  sourcePill.className = "sentence-source-pill";
+  sourcePill.textContent = puzzle.badge;
+
+  const emojiEl = document.createElement("span");
+  emojiEl.className = "sentence-prompt-emoji";
+  emojiEl.setAttribute("aria-hidden", "true");
+  emojiEl.textContent = puzzle.emoji;
+
+  badgeRow.append(emojiEl, sourcePill);
+
+  const koEl = document.createElement("p");
+  koEl.className = "sentence-prompt-ko";
+  koEl.textContent = puzzle.ko;
+
+  const promptActions = document.createElement("div");
+  promptActions.className = "sentence-prompt-actions";
+
+  const listenBtn = document.createElement("button");
+  listenBtn.type = "button";
+  listenBtn.className = "mini-speak-btn";
+  listenBtn.dataset.speakId = "sentence-prompt";
+  listenBtn.textContent = "발음 힌트 듣기";
+  listenBtn.addEventListener("click", () => {
+    speakSingle(puzzle.en, "sentence-prompt");
+  });
+
+  promptActions.append(listenBtn);
+  promptCard.append(badgeRow, koEl, promptActions);
+
+  // Answer tray
+  const tray = document.createElement("div");
+  tray.className = "sentence-answer-tray";
+  tray.setAttribute("aria-label", "내가 만든 문장");
+  if (puzzle.placedIds.length > 0) tray.classList.add("has-words");
+  if (puzzle.status === "solved") tray.classList.add("is-correct");
+  if (puzzle.status === "wrong") tray.classList.add("is-wrong");
+
+  if (puzzle.placedIds.length === 0) {
+    const placeholder = document.createElement("p");
+    placeholder.className = "sentence-tray-placeholder";
+    placeholder.textContent = "아래 단어 블록을 순서대로 눌러 문장을 완성해 보세요";
+    tray.append(placeholder);
+  } else {
+    puzzle.placedIds.forEach((id, pos) => {
+      const blk = blockById.get(id);
+      if (!blk) return;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "word-block-btn is-placed";
+      btn.textContent = blk.text;
+      btn.disabled = isSolved;
+      btn.addEventListener("click", () => {
+        if (isSolved) return;
+        puzzle.placedIds.splice(pos, 1);
+        puzzle.status = "idle";
+        renderSentencesPanel();
+      });
+      tray.append(btn);
+    });
+  }
+
+  const punctEl = document.createElement("span");
+  punctEl.className = "sentence-ending-punct";
+  punctEl.setAttribute("aria-hidden", "true");
+  punctEl.textContent = puzzle.endingPunct;
+  tray.append(punctEl);
+
+  // Word bank
+  const bank = document.createElement("div");
+  bank.className = "sentence-word-bank";
+  bank.setAttribute("aria-label", "단어 블록 보기");
+
+  const usedSet = new Set(puzzle.placedIds);
+  puzzle.bankBlocks.forEach((blk) => {
+    const isUsed = usedSet.has(blk.id);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "word-block-btn";
+    if (isUsed) btn.classList.add("is-used");
+    btn.textContent = blk.text;
+    btn.disabled = isUsed || isSolved;
+    btn.addEventListener("click", () => {
+      if (isUsed || isSolved) return;
+      puzzle.placedIds.push(blk.id);
+      if (puzzle.status === "wrong") {
+        puzzle.status = "idle";
+      }
+      renderSentencesPanel();
+    });
+    bank.append(btn);
+  });
+
+  // Action row
+  const actionRow = document.createElement("div");
+  actionRow.className = "sentence-action-row";
+
+  const leftBtns = document.createElement("div");
+  leftBtns.className = "sentence-action-left";
+
+  const clearBtn = document.createElement("button");
+  clearBtn.type = "button";
+  clearBtn.className = "imagery-secondary-btn";
+  clearBtn.textContent = "지우기";
+  clearBtn.disabled = isSolved || puzzle.placedIds.length === 0;
+  clearBtn.addEventListener("click", () => {
+    puzzle.placedIds = [];
+    puzzle.status = "idle";
+    renderSentencesPanel();
+  });
+
+  const hintBtn = document.createElement("button");
+  hintBtn.type = "button";
+  hintBtn.className = "imagery-secondary-btn";
+  hintBtn.textContent = "한 칸 힌트";
+  hintBtn.disabled = isSolved;
+  hintBtn.addEventListener("click", () => {
+    // Keep only the longest correct prefix
+    let validLen = 0;
+    while (
+      validLen < puzzle.placedIds.length &&
+      blockById.get(puzzle.placedIds[validLen])?.text === puzzle.targetWords[validLen]
+    ) {
+      validLen += 1;
+    }
+    const nextPrefix = puzzle.placedIds.slice(0, validLen);
+    if (validLen < puzzle.targetWords.length) {
+      const nextWord = puzzle.targetWords[validLen];
+      const prefixSet = new Set(nextPrefix);
+      const nextBlk = puzzle.bankBlocks.find(
+        (b) => b.text === nextWord && !prefixSet.has(b.id)
+      );
+      if (nextBlk) {
+        nextPrefix.push(nextBlk.id);
+      }
+    }
+    puzzle.placedIds = nextPrefix;
+    puzzle.status = "idle";
+    puzzle.hadMistake = true;
+    renderSentencesPanel();
+  });
+
+  leftBtns.append(clearBtn, hintBtn);
+
+  const rightBtns = document.createElement("div");
+  rightBtns.className = "sentence-action-right";
+
+  if (!isSolved) {
+    const checkBtn = document.createElement("button");
+    checkBtn.type = "button";
+    checkBtn.className = "imagery-primary-btn";
+    checkBtn.textContent = "정답 확인";
+    checkBtn.disabled = puzzle.placedIds.length !== puzzle.targetWords.length;
+    checkBtn.addEventListener("click", () => {
+      const assembled = puzzle.placedIds
+        .map((id) => blockById.get(id)?.text || "")
+        .join(" ");
+      if (assembled === puzzle.targetWords.join(" ")) {
+        puzzle.status = "solved";
+        session.solvedCount += 1;
+        if (!puzzle.hadMistake) {
+          session.firstTryCount += 1;
+        }
+        speakSingle(puzzle.en, "sentence-prompt");
+      } else {
+        puzzle.status = "wrong";
+        puzzle.hadMistake = true;
+      }
+      renderSentencesPanel();
+    });
+    rightBtns.append(checkBtn);
+  }
+
+  actionRow.append(leftBtns, rightBtns);
+  els.sentencesBox.append(header, promptCard, tray, bank, actionRow);
+
+  if (puzzle.status === "wrong") {
+    const feedback = document.createElement("div");
+    feedback.className = "quiz-feedback is-wrong";
+
+    const msg = document.createElement("span");
+    msg.textContent = "조금 달라요! 놓인 블록을 눌러 빼거나 '한 칸 힌트'를 눌러 다시 맞춰 보세요.";
+
+    const revealBtn = document.createElement("button");
+    revealBtn.type = "button";
+    revealBtn.className = "quiz-next-btn";
+    revealBtn.textContent = "정답 순서 채우기";
+    revealBtn.addEventListener("click", () => {
+      const used = new Set();
+      puzzle.placedIds = puzzle.targetWords
+        .map((word) => {
+          const blk = puzzle.bankBlocks.find((b) => b.text === word && !used.has(b.id));
+          if (blk) used.add(blk.id);
+          return blk ? blk.id : null;
+        })
+        .filter((id) => id !== null);
+      puzzle.status = "solved";
+      session.solvedCount += 1;
+      speakSingle(puzzle.en, "sentence-prompt");
+      renderSentencesPanel();
+    });
+
+    feedback.append(msg, revealBtn);
+    els.sentencesBox.append(feedback);
+  } else if (puzzle.status === "solved") {
+    const feedback = document.createElement("div");
+    feedback.className = "quiz-feedback is-correct";
+
+    const msg = document.createElement("span");
+    msg.textContent = `완벽해요! "${puzzle.en}" (${puzzle.ko})`;
+
+    const nextBtn = document.createElement("button");
+    nextBtn.type = "button";
+    nextBtn.className = "quiz-next-btn";
+    nextBtn.textContent =
+      session.index < session.puzzles.length - 1 ? "다음 문장" : "결과 보기";
+    nextBtn.addEventListener("click", () => {
+      if (session.index < session.puzzles.length - 1) {
+        session.index += 1;
+      } else {
+        session.finished = true;
+      }
+      renderSentencesPanel();
+    });
+
+    feedback.append(msg, nextBtn);
+
+    const tipBox = document.createElement("p");
+    tipBox.className = "sentence-tip-box";
+    tipBox.textContent = `어순 포인트: ${puzzle.tip}`;
+
+    els.sentencesBox.append(feedback, tipBox);
+  }
+}
+
 function renderAll() {
   renderHeaderAndNav();
   renderExamBanner();
@@ -2592,6 +2980,8 @@ function renderAll() {
   renderListPanel();
   if (state.activeMode === "imagery") {
     renderImageryPanel();
+  } else if (state.activeMode === "sentences") {
+    renderSentencesPanel();
   } else if (state.activeMode === "quiz") {
     renderQuizPanel();
   }
@@ -2677,6 +3067,7 @@ function selectLesson(lessonId) {
   state.activeLessonId = lessonId;
   state.filter = "all";
   state.quiz = null;
+  state.sentences = null;
   state.imagery.index = 0;
   state.imagery.revealed = false;
   state.imagery.matchSelectedId = null;
@@ -2696,6 +3087,8 @@ function switchMode(mode) {
     renderFlashcards();
   } else if (mode === "imagery") {
     renderImageryPanel();
+  } else if (mode === "sentences") {
+    renderSentencesPanel();
   } else if (mode === "list") {
     renderListPanel();
   } else if (mode === "quiz") {
@@ -2981,6 +3374,7 @@ els.btnResetUnit.addEventListener("click", () => {
     state.reviewSet.delete(item.id);
   });
   state.quiz = null;
+  state.sentences = null;
   resetCardOrderForLesson(false);
   saveState();
   resetLessonHomework(lesson.id);
@@ -2990,6 +3384,9 @@ els.btnResetUnit.addEventListener("click", () => {
 els.tabFlashcards.addEventListener("click", () => switchMode("flashcards"));
 if (els.tabImagery) {
   els.tabImagery.addEventListener("click", () => switchMode("imagery"));
+}
+if (els.tabSentences) {
+  els.tabSentences.addEventListener("click", () => switchMode("sentences"));
 }
 els.tabList.addEventListener("click", () => switchMode("list"));
 els.tabQuiz.addEventListener("click", () => switchMode("quiz"));

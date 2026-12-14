@@ -19,7 +19,7 @@
     href="https://fonts.googleapis.com/css2?family=Lexend:wght@500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./styles.css?v=3" />
+  <link rel="stylesheet" href="./styles.css?v=4" />
 </head>
 <body>
   <div class="app-shell">
@@ -170,6 +170,16 @@
           aria-controls="panel-imagery"
         >
           이미지 트레이닝
+        </button>
+        <button
+          type="button"
+          class="mode-tab"
+          id="tab-sentences"
+          role="tab"
+          aria-selected="false"
+          aria-controls="panel-sentences"
+        >
+          문장 만들기
         </button>
         <button
           type="button"
@@ -363,7 +373,18 @@
         <div class="imagery-box" id="imagery-box"></div>
       </section>
 
-      <!-- 3. 발음·목록 듣기 뷰 -->
+      <!-- 3. 문장 만들기 (어순 블록 놀이) 뷰 -->
+      <section
+        id="panel-sentences"
+        class="mode-panel"
+        role="tabpanel"
+        aria-labelledby="tab-sentences"
+        hidden
+      >
+        <div class="sentences-box" id="sentences-box"></div>
+      </section>
+
+      <!-- 4. 발음·목록 듣기 뷰 -->
       <section
         id="panel-list"
         class="mode-panel"
@@ -563,6 +584,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=3"></script>
+  <script type="module" src="./app.js?v=4"></script>
 </body>
 </html>
