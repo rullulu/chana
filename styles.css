@@ -1574,7 +1574,10 @@ button:focus-visible,
   width: 100%;
   max-width: 560px;
   max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   padding: 22px;
   background: var(--bg-surface);
   border: 1px solid var(--border-line);
@@ -1803,6 +1806,10 @@ button:focus-visible,
   font-weight: 600;
 }
 
+.sync-rules-notice-text {
+  margin: 0 0 10px;
+}
+
 .sync-rules-copy-btn {
   display: inline-flex;
   align-items: center;
@@ -1824,12 +1831,24 @@ button:focus-visible,
   color: #ffffff;
 }
 
+.sync-rules-copy-btn.is-prominent {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 0;
+  font-size: 0.9rem;
+  background: var(--unit-accent);
+  color: #ffffff;
+}
+
 /* Comprehensive Exam Modal */
 .exam-modal-card {
   width: 100%;
   max-width: 640px;
   max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   padding: 22px;
   background: var(--bg-surface);
   border: 1px solid var(--border-line);

@@ -19,7 +19,7 @@
     href="https://fonts.googleapis.com/css2?family=Lexend:wght@500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./styles.css?v=5" />
+  <link rel="stylesheet" href="./styles.css?v=6" />
 </head>
 <body>
   <div class="app-shell">
@@ -518,7 +518,12 @@
         <p id="sync-modal-feedback" class="sync-modal-feedback" aria-live="polite" hidden></p>
 
         <div id="sync-rules-notice" class="sync-rules-notice" hidden>
-          현재 구버전 Firebase 규칙이 적용되어 Level 1 기본 숙제만 동기화되고 있습니다. 아래 <strong>최신 Firebase 규칙 복사</strong> 버튼을 눌러 Firebase 콘솔 <strong>Realtime Database → 규칙</strong>에 붙여 넣고 게시하면 Level 2·종합 시험·외운 카드까지 모두 실시간 동기화됩니다.
+          <p class="sync-rules-notice-text">
+            현재 구버전 Firebase 규칙이라 Level 1 기본 숙제만 동기화됩니다. 아래 버튼을 눌러 Firebase 콘솔 <strong>Realtime Database → 규칙</strong>에 붙여 넣고 <strong>게시</strong>하면 Level 2·종합 시험·외운 카드까지 모두 실시간 동기화됩니다.
+          </p>
+          <button type="button" class="sync-rules-copy-btn is-prominent" id="btn-copy-firebase-rules-notice">
+            최신 Firebase 규칙 복사
+          </button>
         </div>
 
         <div id="sync-share-box" class="sync-share-box" hidden>
@@ -591,6 +596,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=5"></script>
+  <script type="module" src="./app.js?v=6"></script>
 </body>
 </html>

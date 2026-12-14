@@ -1,5 +1,5 @@
-import { LESSONS, LEVEL2_LESSONS, LEVELS } from "./data.js?v=5";
-import { getImageCue, renderSceneMarkup } from "./visuals.js?v=5";
+import { LESSONS, LEVEL2_LESSONS, LEVELS } from "./data.js?v=6";
+import { getImageCue, renderSceneMarkup } from "./visuals.js?v=6";
 
 const STORAGE_KEY = "chana_eng3_s1_v1";
 const SYNC_URL_STORAGE_KEY = "chana_eng3_s1_firebase_url_v1";
@@ -568,6 +568,7 @@ const els = {
   btnCopyShareLink: document.getElementById("btn-copy-share-link"),
   btnDisconnectSync: document.getElementById("btn-disconnect-sync"),
   btnCopyFirebaseRules: document.getElementById("btn-copy-firebase-rules"),
+  btnCopyFirebaseRulesNotice: document.getElementById("btn-copy-firebase-rules-notice"),
   examBanner: document.getElementById("exam-banner"),
   examScorePill: document.getElementById("exam-score-pill"),
   examBannerTitle: document.getElementById("exam-banner-title"),
@@ -4049,7 +4050,7 @@ if (els.btnSaveSyncUrl) {
           renderAll();
           startSyncPolling();
           setSyncModalFeedback(
-            "기본 연결 완료! 구버전 Firebase 규칙이라 Level 1 숙제만 동기화됩니다. 아래 '최신 Firebase 규칙 복사'를 Firebase 콘솔에 게시해 주세요.",
+            "기본 연결 완료! 아래 노란 박스의 '최신 Firebase 규칙 복사'를 눌러 콘솔에 게시해 주세요.",
             "info"
           );
           return;
@@ -4110,41 +4111,47 @@ if (els.btnCopyShareLink) {
   });
 }
 
+async function copyFirebaseRulesToClipboard() {
+  let copied = false;
+  const clipPromise =
+    navigator.clipboard && typeof navigator.clipboard.writeText === "function"
+      ? navigator.clipboard.writeText(FIREBASE_RULES_TEMPLATE).then(
+          () => true,
+          () => false
+        )
+      : null;
+  if (clipPromise) {
+    copied = await clipPromise;
+  }
+  if (!copied) {
+    const ta = document.createElement("textarea");
+    ta.value = FIREBASE_RULES_TEMPLATE;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.append(ta);
+    ta.select();
+    try {
+      copied = document.execCommand("copy");
+    } catch {
+      copied = false;
+    }
+    ta.remove();
+  }
+  setSyncModalFeedback(
+    copied
+      ? "최신 Firebase 규칙을 복사했어요! Firebase 콘솔 → Realtime Database → 규칙 탭에 붙여 넣고 '게시'를 눌러 주세요."
+      : "복사에 실패했어요. 저장소의 firebase/database.rules.json 파일 내용을 복사해 주세요.",
+    copied ? "success" : "error"
+  );
+}
+
 if (els.btnCopyFirebaseRules) {
-  els.btnCopyFirebaseRules.addEventListener("click", async () => {
-    let copied = false;
-    const clipPromise =
-      navigator.clipboard && typeof navigator.clipboard.writeText === "function"
-        ? navigator.clipboard.writeText(FIREBASE_RULES_TEMPLATE).then(
-            () => true,
-            () => false
-          )
-        : null;
-    if (clipPromise) {
-      copied = await clipPromise;
-    }
-    if (!copied) {
-      const ta = document.createElement("textarea");
-      ta.value = FIREBASE_RULES_TEMPLATE;
-      ta.setAttribute("readonly", "");
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.append(ta);
-      ta.select();
-      try {
-        copied = document.execCommand("copy");
-      } catch {
-        copied = false;
-      }
-      ta.remove();
-    }
-    setSyncModalFeedback(
-      copied
-        ? "최신 Firebase 규칙을 복사했어요! Firebase 콘솔 → Realtime Database → 규칙 탭에 붙여 넣고 '게시'를 눌러 주세요."
-        : "복사에 실패했어요. 저장소의 firebase/database.rules.json 파일 내용을 복사해 주세요.",
-      copied ? "success" : "error"
-    );
-  });
+  els.btnCopyFirebaseRules.addEventListener("click", copyFirebaseRulesToClipboard);
+}
+
+if (els.btnCopyFirebaseRulesNotice) {
+  els.btnCopyFirebaseRulesNotice.addEventListener("click", copyFirebaseRulesToClipboard);
 }
 
 if (els.btnDisconnectSync) {
