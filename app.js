@@ -1,4 +1,5 @@
-import { LESSONS } from "./data.js";
+import { LESSONS, LEVEL2_LESSONS, LEVELS } from "./data.js?v=2";
+import { getImageCue, renderSceneMarkup } from "./visuals.js?v=2";
 
 const STORAGE_KEY = "chana_eng3_s1_v1";
 const SYNC_URL_STORAGE_KEY = "chana_eng3_s1_firebase_url_v1";
@@ -8,6 +9,26 @@ const FIREBASE_EXAM_PATH = "chana_eng3_s1/exam";
 const EXAM_PASSWORD = "1234";
 const EXAM_TOTAL_QUESTIONS = 12;
 const EXAM_PASS_SCORE = 10;
+
+function getLevelConfig(levelId) {
+  return LEVELS.find((lvl) => lvl.id === levelId) || LEVELS[0];
+}
+
+function getActiveLevelConfig() {
+  return getLevelConfig(state?.activeLevel || "level-1");
+}
+
+function getActiveLessons() {
+  return getActiveLevelConfig().lessons;
+}
+
+function getHomeworkRootPath() {
+  return getActiveLevelConfig().firebaseHwPath || FIREBASE_HW_PATH;
+}
+
+function getExamRootPath() {
+  return getActiveLevelConfig().firebaseExamPath || FIREBASE_EXAM_PATH;
+}
 
 function createEmptyExamResult() {
   return {
@@ -59,9 +80,9 @@ function createEmptyHomeworkEntry() {
   };
 }
 
-function createEmptyHomeworkMap() {
+function createEmptyHomeworkMap(lessons = LESSONS) {
   const map = {};
-  LESSONS.forEach((lesson) => {
+  lessons.forEach((lesson) => {
     map[lesson.id] = createEmptyHomeworkEntry();
   });
   return map;
@@ -70,11 +91,15 @@ function createEmptyHomeworkMap() {
 const DEFAULT_PERSISTED = {
   masteredIds: [],
   reviewIds: [],
-  homeworkMap: createEmptyHomeworkMap(),
+  activeLevel: "level-1",
+  homeworkMap: createEmptyHomeworkMap(LESSONS),
+  homeworkMapL2: createEmptyHomeworkMap(LEVEL2_LESSONS),
   examResult: createEmptyExamResult(),
+  examResultL2: createEmptyExamResult(),
   rate: 1,
   repeatTwice: false,
-  activeLessonId: LESSONS[0].id
+  activeLessonId: LESSONS[0].id,
+  activeLessonIdL2: LEVEL2_LESSONS[0].id
 };
 
 function normalizeScoreValue(val) {
@@ -117,20 +142,35 @@ function loadState() {
     if (!raw) {
       return {
         ...DEFAULT_PERSISTED,
-        homeworkMap: createEmptyHomeworkMap(),
-        examResult: createEmptyExamResult()
+        homeworkMap: createEmptyHomeworkMap(LESSONS),
+        homeworkMapL2: createEmptyHomeworkMap(LEVEL2_LESSONS),
+        examResult: createEmptyExamResult(),
+        examResultL2: createEmptyExamResult()
       };
     }
     const parsed = JSON.parse(raw);
+    const activeLevel = parsed.activeLevel === "level-2" ? "level-2" : "level-1";
     const validLesson = LESSONS.some((l) => l.id === parsed.activeLessonId)
       ? parsed.activeLessonId
       : LESSONS[0].id;
+    const validLessonL2 = LEVEL2_LESSONS.some((l) => l.id === parsed.activeLessonIdL2)
+      ? parsed.activeLessonIdL2
+      : LEVEL2_LESSONS[0].id;
 
-    const homeworkMap = createEmptyHomeworkMap();
+    const homeworkMap = createEmptyHomeworkMap(LESSONS);
     if (parsed.homeworkMap && typeof parsed.homeworkMap === "object") {
       LESSONS.forEach((lesson) => {
         if (parsed.homeworkMap[lesson.id]) {
           homeworkMap[lesson.id] = normalizeHomeworkEntry(parsed.homeworkMap[lesson.id]);
+        }
+      });
+    }
+
+    const homeworkMapL2 = createEmptyHomeworkMap(LEVEL2_LESSONS);
+    if (parsed.homeworkMapL2 && typeof parsed.homeworkMapL2 === "object") {
+      LEVEL2_LESSONS.forEach((lesson) => {
+        if (parsed.homeworkMapL2[lesson.id]) {
+          homeworkMapL2[lesson.id] = normalizeHomeworkEntry(parsed.homeworkMapL2[lesson.id]);
         }
       });
     }
@@ -151,17 +191,23 @@ function loadState() {
     return {
       masteredIds: Array.isArray(parsed.masteredIds) ? parsed.masteredIds : [],
       reviewIds: Array.isArray(parsed.reviewIds) ? parsed.reviewIds : [],
+      activeLevel,
       homeworkMap,
+      homeworkMapL2,
       examResult: normalizeExamResult(parsed.examResult),
+      examResultL2: normalizeExamResult(parsed.examResultL2),
       rate: parsed.rate === 0.75 ? 0.75 : 1,
       repeatTwice: Boolean(parsed.repeatTwice),
-      activeLessonId: validLesson
+      activeLessonId: validLesson,
+      activeLessonIdL2: validLessonL2
     };
   } catch {
     return {
       ...DEFAULT_PERSISTED,
-      homeworkMap: createEmptyHomeworkMap(),
-      examResult: createEmptyExamResult()
+      homeworkMap: createEmptyHomeworkMap(LESSONS),
+      homeworkMapL2: createEmptyHomeworkMap(LEVEL2_LESSONS),
+      examResult: createEmptyExamResult(),
+      examResultL2: createEmptyExamResult()
     };
   }
 }
@@ -255,15 +301,32 @@ const persisted = loadState();
 const initialSyncUrl = loadSyncUrl();
 
 const state = {
-  activeLessonId: persisted.activeLessonId,
-  activeMode: "flashcards", // "flashcards" | "list" | "quiz"
+  activeLevel: persisted.activeLevel,
+  activeLessonId:
+    persisted.activeLevel === "level-2" ? persisted.activeLessonIdL2 : persisted.activeLessonId,
+  activeLessonByLevel: {
+    "level-1": persisted.activeLessonId,
+    "level-2": persisted.activeLessonIdL2
+  },
+  activeMode: "flashcards", // "flashcards" | "imagery" | "list" | "quiz"
   filter: "all", // "all" | "expression" | "word" | "review"
   cardOrderIds: [],
   cardIndex: 0,
   isFlipped: false,
   masteredSet: new Set(persisted.masteredIds),
   reviewSet: new Set(persisted.reviewIds),
-  homeworkMap: persisted.homeworkMap,
+  homeworkByLevel: {
+    "level-1": persisted.homeworkMap,
+    "level-2": persisted.homeworkMapL2
+  },
+  homeworkMap:
+    persisted.activeLevel === "level-2" ? persisted.homeworkMapL2 : persisted.homeworkMap,
+  examResultByLevel: {
+    "level-1": persisted.examResult,
+    "level-2": persisted.examResultL2
+  },
+  examResult:
+    persisted.activeLevel === "level-2" ? persisted.examResultL2 : persisted.examResult,
   rate: persisted.rate,
   repeatTwice: persisted.repeatTwice,
   speakingTargetId: null,
@@ -272,7 +335,15 @@ const state = {
   resetArmed: false,
   resetTimerId: null,
   quiz: null,
-  examResult: persisted.examResult,
+  imagery: {
+    submode: "recall", // "recall" | "match"
+    index: 0,
+    revealed: false,
+    countdown: 0,
+    timerId: null,
+    matchSelectedId: null,
+    matchOptions: []
+  },
   examUnlocked: false,
   examSession: null,
   syncUrl: initialSyncUrl,
@@ -288,18 +359,27 @@ const state = {
 
 function saveState() {
   try {
-    const quizPassedUnits = LESSONS.filter((l) => isHomeworkChecked(l.id)).map((l) => l.id);
+    state.homeworkByLevel[state.activeLevel] = state.homeworkMap;
+    state.examResultByLevel[state.activeLevel] = state.examResult;
+    state.activeLessonByLevel[state.activeLevel] = state.activeLessonId;
+
+    const hw1 = state.homeworkByLevel["level-1"];
+    const quizPassedUnits = LESSONS.filter((l) => Boolean(hw1[l.id]?.checked)).map((l) => l.id);
     window.localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({
         masteredIds: Array.from(state.masteredSet),
         reviewIds: Array.from(state.reviewSet),
-        homeworkMap: state.homeworkMap,
-        examResult: state.examResult,
+        activeLevel: state.activeLevel,
+        homeworkMap: hw1,
+        homeworkMapL2: state.homeworkByLevel["level-2"],
+        examResult: state.examResultByLevel["level-1"],
+        examResultL2: state.examResultByLevel["level-2"],
         quizPassedUnits,
         rate: state.rate,
         repeatTwice: state.repeatTwice,
-        activeLessonId: state.activeLessonId
+        activeLessonId: state.activeLessonByLevel["level-1"],
+        activeLessonIdL2: state.activeLessonByLevel["level-2"]
       })
     );
   } catch {
@@ -309,6 +389,8 @@ function saveState() {
 
 // DOM References
 const els = {
+  headerGradeCaption: document.getElementById("header-grade-caption"),
+  levelSwitcher: document.getElementById("level-switcher"),
   totalMasteredText: document.getElementById("total-mastered-text"),
   totalProgressFill: document.getElementById("total-progress-fill"),
   totalHomeworkText: document.getElementById("total-homework-text"),
@@ -332,12 +414,18 @@ const els = {
   unitProgressFill: document.getElementById("unit-progress-fill"),
   btnResetUnit: document.getElementById("btn-reset-unit"),
   tabFlashcards: document.getElementById("tab-flashcards"),
+  tabImagery: document.getElementById("tab-imagery"),
   tabList: document.getElementById("tab-list"),
   tabQuiz: document.getElementById("tab-quiz"),
   panelFlashcards: document.getElementById("panel-flashcards"),
+  panelImagery: document.getElementById("panel-imagery"),
   panelList: document.getElementById("panel-list"),
   panelQuiz: document.getElementById("panel-quiz"),
-  filterPills: Array.from(document.querySelectorAll(".filter-pill")),
+  btnImageryRecall: document.getElementById("btn-imagery-recall"),
+  btnImageryMatch: document.getElementById("btn-imagery-match"),
+  imageryCounter: document.getElementById("imagery-counter"),
+  imageryBox: document.getElementById("imagery-box"),
+  filterPills: Array.from(document.querySelectorAll("#panel-flashcards .filter-pill")),
   filterReviewPill: document.getElementById("filter-review-pill"),
   btnShuffle: document.getElementById("btn-shuffle"),
   flashcardEmpty: document.getElementById("flashcard-empty"),
@@ -347,8 +435,10 @@ const els = {
   flashcard: document.getElementById("flashcard"),
   cardTypeFront: document.getElementById("card-type-front"),
   cardStatusFront: document.getElementById("card-status-front"),
+  cardVisualFront: document.getElementById("card-visual-front"),
   cardEmojiFront: document.getElementById("card-emoji-front"),
   cardEnglishFront: document.getElementById("card-english-front"),
+  cardCueFront: document.getElementById("card-cue-front"),
   btnSpeakFront: document.getElementById("btn-speak-front"),
   cardTypeBack: document.getElementById("card-type-back"),
   btnSpeakBackWord: document.getElementById("btn-speak-back-word"),
@@ -541,11 +631,12 @@ function updateAutoplayUI(customMessage = "") {
 
 // Helpers
 function getActiveLesson() {
-  return LESSONS.find((l) => l.id === state.activeLessonId) || LESSONS[0];
+  const lessons = getActiveLessons();
+  return lessons.find((l) => l.id === state.activeLessonId) || lessons[0];
 }
 
 function getAllItemsCount() {
-  return LESSONS.reduce((sum, lesson) => sum + lesson.items.length, 0);
+  return getActiveLessons().reduce((sum, lesson) => sum + lesson.items.length, 0);
 }
 
 function getFilteredBaseItems(lesson) {
@@ -612,14 +703,14 @@ function getHomeworkEntry(lessonId) {
 }
 
 function getHomeworkCheckedCount() {
-  return LESSONS.filter((lesson) => isHomeworkChecked(lesson.id)).length;
+  return getActiveLessons().filter((lesson) => isHomeworkChecked(lesson.id)).length;
 }
 
 function getSyncedQuizScoreTotals() {
   let correct = 0;
   let total = 0;
   let attemptedCount = 0;
-  LESSONS.forEach((lesson) => {
+  getActiveLessons().forEach((lesson) => {
     const entry = getHomeworkEntry(lesson.id);
     if (entry.lastScore !== null && entry.totalQuestions > 0) {
       correct += entry.lastScore;
@@ -631,7 +722,7 @@ function getSyncedQuizScoreTotals() {
 }
 
 function isValidLessonId(lessonId) {
-  return LESSONS.some((lesson) => lesson.id === lessonId);
+  return getActiveLessons().some((lesson) => lesson.id === lessonId);
 }
 
 function formatNowTimeShort() {
@@ -657,11 +748,11 @@ function buildShareLink(syncUrl) {
 }
 
 function getHomeworkCollectionUrl(dbUrl) {
-  return `${dbUrl}/${FIREBASE_HW_PATH}.json`;
+  return `${dbUrl}/${getHomeworkRootPath()}.json`;
 }
 
 function getLessonUrl(dbUrl, lessonId) {
-  return `${dbUrl}/${FIREBASE_HW_PATH}/${lessonId}.json`;
+  return `${dbUrl}/${getHomeworkRootPath()}/${lessonId}.json`;
 }
 
 function toRemoteHomeworkPayload(entry) {
@@ -720,7 +811,7 @@ function renderSyncBar() {
 
 function applyRemoteLessons(lessonsPayload) {
   const mapObj = lessonsPayload && typeof lessonsPayload === "object" ? lessonsPayload : {};
-  LESSONS.forEach((lesson) => {
+  getActiveLessons().forEach((lesson) => {
     if (state.pendingLessonOps.has(lesson.id)) return;
     if (Object.prototype.hasOwnProperty.call(mapObj, lesson.id)) {
       state.homeworkMap[lesson.id] = normalizeHomeworkEntry(mapObj[lesson.id]);
@@ -742,7 +833,7 @@ function renderHomeworkViews() {
 function getExamUrl(dbUrl) {
   const clean = normalizeFirebaseDbUrl(dbUrl);
   if (!clean) return "";
-  return `${clean}/${FIREBASE_EXAM_PATH}.json`;
+  return `${clean}/${getExamRootPath()}.json`;
 }
 
 async function fetchRemoteExam(dbUrl) {
@@ -1085,19 +1176,100 @@ function resetLessonHomework(lessonId) {
   return saveLessonHomeworkEntry(lessonId, createEmptyHomeworkEntry());
 }
 
+function renderLevelSwitcher() {
+  if (!els.levelSwitcher) return;
+  els.levelSwitcher.innerHTML = "";
+  LEVELS.forEach((level) => {
+    const hwMap = state.homeworkByLevel[level.id] || {};
+    const doneCount = level.lessons.filter((l) => Boolean(hwMap[l.id]?.checked)).length;
+    const isActive = state.activeLevel === level.id;
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "level-btn";
+    if (isActive) {
+      btn.classList.add("is-active");
+    }
+    btn.setAttribute("aria-pressed", String(isActive));
+
+    const main = document.createElement("div");
+    main.className = "level-btn-main";
+
+    const title = document.createElement("span");
+    title.className = "level-btn-title";
+    title.textContent = level.label;
+
+    const sub = document.createElement("span");
+    sub.className = "level-btn-sub";
+    sub.textContent = level.subtitle;
+
+    main.append(title, sub);
+
+    const badge = document.createElement("span");
+    badge.className = "level-btn-badge";
+    badge.textContent = `${doneCount} / ${level.lessons.length}`;
+
+    btn.append(main, badge);
+    btn.addEventListener("click", () => setActiveLevel(level.id));
+    els.levelSwitcher.append(btn);
+  });
+}
+
+function setActiveLevel(levelId) {
+  if (state.activeLevel === levelId) return;
+  const targetLevel = getLevelConfig(levelId);
+  stopSpeech();
+  clearImageryTimer();
+
+  state.homeworkByLevel[state.activeLevel] = state.homeworkMap;
+  state.examResultByLevel[state.activeLevel] = state.examResult;
+  state.activeLessonByLevel[state.activeLevel] = state.activeLessonId;
+
+  state.activeLevel = targetLevel.id;
+  state.homeworkMap = state.homeworkByLevel[targetLevel.id];
+  state.examResult = state.examResultByLevel[targetLevel.id];
+  state.activeLessonId = state.activeLessonByLevel[targetLevel.id] || targetLevel.lessons[0].id;
+  state.quiz = null;
+  state.imagery.index = 0;
+  state.imagery.revealed = false;
+  state.imagery.matchSelectedId = null;
+  state.imagery.matchOptions = [];
+
+  resetCardOrderForLesson(false);
+  saveState();
+  renderAll();
+
+  if (state.syncUrl) {
+    pullHomeworkFromRemote({ silent: false });
+    connectRealtimeStream();
+  }
+}
+
 // Rendering
 function renderHeaderAndNav() {
+  const activeLevel = getActiveLevelConfig();
+  const activeLessons = activeLevel.lessons;
+
+  if (els.headerGradeCaption) {
+    els.headerGradeCaption.textContent = `${activeLevel.badge} · ${activeLevel.label} · 핵심 ${activeLessons.length}단원`;
+  }
+  renderLevelSwitcher();
+
   const totalItems = getAllItemsCount();
-  const totalMastered = state.masteredSet.size;
+  const totalMastered = activeLessons.reduce(
+    (sum, l) => sum + l.items.filter((item) => state.masteredSet.has(item.id)).length,
+    0
+  );
   const totalPct = totalItems > 0 ? Math.round((totalMastered / totalItems) * 100) : 0;
 
   els.totalMasteredText.textContent = `${totalMastered} / ${totalItems}`;
   els.totalProgressFill.style.width = `${totalPct}%`;
 
   const totalHwChecked = getHomeworkCheckedCount();
-  const totalHwPct = LESSONS.length > 0 ? Math.round((totalHwChecked / LESSONS.length) * 100) : 0;
+  const totalHwPct =
+    activeLessons.length > 0 ? Math.round((totalHwChecked / activeLessons.length) * 100) : 0;
   if (els.totalHomeworkText) {
-    els.totalHomeworkText.textContent = `${totalHwChecked} / ${LESSONS.length}`;
+    els.totalHomeworkText.textContent = `${totalHwChecked} / ${activeLessons.length}`;
   }
   if (els.totalHomeworkFill) {
     els.totalHomeworkFill.style.width = `${totalHwPct}%`;
@@ -1120,7 +1292,7 @@ function renderHeaderAndNav() {
   renderSyncBar();
 
   els.lessonNav.innerHTML = "";
-  LESSONS.forEach((lesson) => {
+  activeLessons.forEach((lesson) => {
     const masteredInLesson = lesson.items.filter((item) => state.masteredSet.has(item.id)).length;
     const hwEntry = getHomeworkEntry(lesson.id);
     const hwDone = hwEntry.checked;
@@ -1278,6 +1450,7 @@ function renderQuizHomeworkBar() {
 function renderModeTabs() {
   const tabs = [
     { key: "flashcards", tab: els.tabFlashcards, panel: els.panelFlashcards },
+    { key: "imagery", tab: els.tabImagery, panel: els.panelImagery },
     { key: "list", tab: els.tabList, panel: els.panelList },
     { key: "quiz", tab: els.tabQuiz, panel: els.panelQuiz }
   ];
@@ -1328,6 +1501,12 @@ function renderFlashcards() {
 
   els.cardTypeFront.textContent = typeText;
   els.cardTypeBack.textContent = typeText;
+  if (els.cardVisualFront) {
+    els.cardVisualFront.innerHTML = renderSceneMarkup(item, lesson);
+  }
+  if (els.cardCueFront) {
+    els.cardCueFront.textContent = getImageCue(item, lesson);
+  }
   els.cardEmojiFront.textContent = item.emoji;
   els.cardEmojiBack.textContent = item.emoji;
   els.cardEnglishFront.textContent = item.en;
@@ -1727,20 +1906,22 @@ function renderQuizPanel() {
 
 function renderExamBanner() {
   if (!els.examBanner || !els.btnOpenExam) return;
+  const activeLessons = getActiveLessons();
+  const activeLevel = getActiveLevelConfig();
   const checkedCount = getHomeworkCheckedCount();
-  const totalLessons = LESSONS.length;
+  const totalLessons = activeLessons.length;
   const unlocked = checkedCount === totalLessons;
 
   els.examBanner.classList.toggle("is-unlocked", unlocked);
   els.btnOpenExam.disabled = !unlocked;
 
   if (unlocked) {
-    els.examBannerTitle.textContent = "6단원 숙제 완료! 종합 시험에 도전하세요";
+    els.examBannerTitle.textContent = `${activeLevel.shortLabel} 6단원 숙제 완료! 종합 시험에 도전하세요`;
     els.examBannerDesc.textContent =
       "1~6단원 핵심 표현과 단어가 골고루 나와요 (12문제 · 10문제 이상 통과 · 비밀번호 필요).";
     els.btnOpenExam.textContent = "종합 시험 보기";
   } else {
-    els.examBannerTitle.textContent = `6단원 완료 종합 시험 (${checkedCount} / ${totalLessons} 단원 완료)`;
+    els.examBannerTitle.textContent = `${activeLevel.shortLabel} 6단원 완료 종합 시험 (${checkedCount} / ${totalLessons} 단원 완료)`;
     els.examBannerDesc.textContent =
       "1단원부터 6단원까지 숙제 확인 체크를 모두 완료하면 종합 시험이 열립니다.";
     els.btnOpenExam.textContent = `${totalLessons - checkedCount}단원 남음`;
@@ -1764,13 +1945,14 @@ function renderExamBanner() {
 }
 
 function buildComprehensiveExam() {
+  const activeLessons = getActiveLessons();
   const allByType = {
-    expression: LESSONS.flatMap((l) => l.items.filter((i) => i.type === "expression")),
-    word: LESSONS.flatMap((l) => l.items.filter((i) => i.type === "word"))
+    expression: activeLessons.flatMap((l) => l.items.filter((i) => i.type === "expression")),
+    word: activeLessons.flatMap((l) => l.items.filter((i) => i.type === "word"))
   };
 
   const selectedTargets = [];
-  LESSONS.forEach((lesson) => {
+  activeLessons.forEach((lesson) => {
     const exps = shuffleArray(lesson.items.filter((i) => i.type === "expression"));
     const words = shuffleArray(lesson.items.filter((i) => i.type === "word"));
     if (exps[0]) {
@@ -1817,7 +1999,7 @@ function buildComprehensiveExam() {
 
 function openExamModal() {
   if (!els.examModalBackdrop) return;
-  if (getHomeworkCheckedCount() < LESSONS.length) return;
+  if (getHomeworkCheckedCount() < getActiveLessons().length) return;
   state.examUnlocked = false;
   state.examSession = null;
   els.examModalBackdrop.hidden = false;
@@ -2100,6 +2282,267 @@ function renderExamModal(errorMessage = "") {
   }
 }
 
+function clearImageryTimer() {
+  if (state.imagery.timerId !== null) {
+    window.clearInterval(state.imagery.timerId);
+    state.imagery.timerId = null;
+  }
+  state.imagery.countdown = 0;
+}
+
+function startImageryCountdown(item) {
+  clearImageryTimer();
+  state.imagery.revealed = false;
+  state.imagery.countdown = 3;
+  renderImageryPanel();
+
+  state.imagery.timerId = window.setInterval(() => {
+    state.imagery.countdown -= 1;
+    if (state.imagery.countdown <= 0) {
+      clearImageryTimer();
+      state.imagery.revealed = true;
+      renderImageryPanel();
+      if (item) {
+        speakSingle(item.en, "imagery-prompt");
+      }
+      return;
+    }
+    renderImageryPanel();
+  }, 1000);
+}
+
+function buildImageryMatchOptions(item) {
+  const pool = getActiveLessons()
+    .flatMap((l) => l.items)
+    .filter((x) => x.type === item.type && x.id !== item.id && x.en !== item.en);
+  const distractors = shuffleArray(pool).slice(0, 3);
+  return shuffleArray([item, ...distractors]).map((opt) => ({
+    id: opt.id,
+    en: opt.en,
+    ko: opt.ko
+  }));
+}
+
+function renderImageryPanel() {
+  if (!els.imageryBox) return;
+  const lesson = getActiveLesson();
+  const items = lesson.items;
+  if (!items.length) return;
+
+  if (state.imagery.index >= items.length) {
+    state.imagery.index = 0;
+  }
+  const item = items[state.imagery.index];
+
+  if (els.btnImageryRecall && els.btnImageryMatch) {
+    els.btnImageryRecall.classList.toggle("is-active", state.imagery.submode === "recall");
+    els.btnImageryMatch.classList.toggle("is-active", state.imagery.submode === "match");
+  }
+  if (els.imageryCounter) {
+    els.imageryCounter.textContent = `${state.imagery.index + 1} / ${items.length}`;
+  }
+
+  els.imageryBox.innerHTML = "";
+
+  const stage = document.createElement("div");
+  stage.className = "imagery-stage";
+
+  const sceneWrap = document.createElement("div");
+  sceneWrap.innerHTML = renderSceneMarkup(item, lesson);
+  stage.append(sceneWrap.firstElementChild);
+
+  const cueBox = document.createElement("p");
+  cueBox.className = "imagery-cue-box";
+  cueBox.textContent = getImageCue(item, lesson);
+  stage.append(cueBox);
+
+  if (state.imagery.submode === "recall") {
+    if (state.imagery.countdown > 0) {
+      const timerPill = document.createElement("div");
+      timerPill.className = "imagery-timer-pill";
+      timerPill.textContent = `머릿속으로 장면을 그려 보세요... ${state.imagery.countdown}초`;
+      stage.append(timerPill);
+    }
+
+    if (state.imagery.revealed) {
+      const revealCard = document.createElement("div");
+      revealCard.className = "imagery-reveal-card";
+
+      const enEl = document.createElement("p");
+      enEl.className = "imagery-reveal-en";
+      enEl.textContent = item.en;
+
+      const koEl = document.createElement("p");
+      koEl.className = "imagery-reveal-ko";
+      koEl.textContent = item.ko;
+
+      const exEl = document.createElement("p");
+      exEl.className = "imagery-reveal-ex";
+      exEl.textContent = `${item.exampleEn} — ${item.exampleKo}`;
+
+      revealCard.append(enEl, koEl, exEl);
+      stage.append(revealCard);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "imagery-actions";
+
+    const listenBtn = document.createElement("button");
+    listenBtn.type = "button";
+    listenBtn.className = "imagery-secondary-btn";
+    listenBtn.dataset.speakId = "imagery-prompt";
+    listenBtn.textContent = "발음 먼저 듣기";
+    listenBtn.addEventListener("click", () => speakSingle(item.en, "imagery-prompt"));
+
+    if (!state.imagery.revealed) {
+      const timerBtn = document.createElement("button");
+      timerBtn.type = "button";
+      timerBtn.className = "imagery-primary-btn";
+      timerBtn.disabled = state.imagery.countdown > 0;
+      timerBtn.textContent =
+        state.imagery.countdown > 0 ? `${state.imagery.countdown}초 집중 중...` : "3초 이미지 훈련 시작";
+      timerBtn.addEventListener("click", () => startImageryCountdown(item));
+
+      const revealBtn = document.createElement("button");
+      revealBtn.type = "button";
+      revealBtn.className = "imagery-secondary-btn";
+      revealBtn.textContent = "정답 바로 보기";
+      revealBtn.addEventListener("click", () => {
+        clearImageryTimer();
+        state.imagery.revealed = true;
+        renderImageryPanel();
+        speakSingle(item.en, "imagery-prompt");
+      });
+
+      actions.append(timerBtn, listenBtn, revealBtn);
+    } else {
+      const goodBtn = document.createElement("button");
+      goodBtn.type = "button";
+      goodBtn.className = "imagery-primary-btn";
+      goodBtn.textContent = "잘 떠올렸어요 · 다음";
+      goodBtn.addEventListener("click", () => {
+        state.masteredSet.add(item.id);
+        state.reviewSet.delete(item.id);
+        saveState();
+        clearImageryTimer();
+        state.imagery.index = (state.imagery.index + 1) % items.length;
+        state.imagery.revealed = false;
+        renderHeaderAndNav();
+        renderUnitBanner();
+        renderImageryPanel();
+      });
+
+      const retryBtn = document.createElement("button");
+      retryBtn.type = "button";
+      retryBtn.className = "imagery-secondary-btn";
+      retryBtn.textContent = "다시 볼래요 · 다음";
+      retryBtn.addEventListener("click", () => {
+        state.reviewSet.add(item.id);
+        state.masteredSet.delete(item.id);
+        saveState();
+        clearImageryTimer();
+        state.imagery.index = (state.imagery.index + 1) % items.length;
+        state.imagery.revealed = false;
+        renderHeaderAndNav();
+        renderUnitBanner();
+        renderImageryPanel();
+      });
+
+      actions.append(goodBtn, listenBtn, retryBtn);
+    }
+
+    stage.append(actions);
+    els.imageryBox.append(stage);
+    return;
+  }
+
+  // "match" submode: 그림 보고 영어 맞히기
+  if (!state.imagery.matchOptions.length) {
+    state.imagery.matchOptions = buildImageryMatchOptions(item);
+  }
+
+  const promptTitle = document.createElement("p");
+  promptTitle.className = "quiz-kind-label";
+  promptTitle.textContent = "위 그림과 장면에 가장 어울리는 영어 표현·단어를 고르세요";
+  stage.append(promptTitle);
+
+  const listenHintBtn = document.createElement("button");
+  listenHintBtn.type = "button";
+  listenHintBtn.className = "mini-speak-btn";
+  listenHintBtn.dataset.speakId = "imagery-prompt";
+  listenHintBtn.textContent = "발음 힌트 듣기";
+  listenHintBtn.addEventListener("click", () => speakSingle(item.en, "imagery-prompt"));
+  stage.append(listenHintBtn);
+
+  els.imageryBox.append(stage);
+
+  const optionsGrid = document.createElement("div");
+  optionsGrid.className = "quiz-options";
+  const answered = state.imagery.matchSelectedId !== null;
+  const isCorrect = state.imagery.matchSelectedId === item.id;
+
+  state.imagery.matchOptions.forEach((opt) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "quiz-option-btn is-english";
+    btn.textContent = opt.en;
+    btn.disabled = answered;
+
+    if (answered) {
+      if (opt.id === item.id) {
+        btn.classList.add("is-correct");
+      } else if (opt.id === state.imagery.matchSelectedId) {
+        btn.classList.add("is-wrong");
+      }
+    }
+
+    btn.addEventListener("click", () => {
+      if (state.imagery.matchSelectedId !== null) return;
+      state.imagery.matchSelectedId = opt.id;
+      if (opt.id === item.id) {
+        state.masteredSet.add(item.id);
+        state.reviewSet.delete(item.id);
+      } else {
+        state.reviewSet.add(item.id);
+        state.masteredSet.delete(item.id);
+      }
+      saveState();
+      speakSingle(item.en, "imagery-prompt");
+      renderHeaderAndNav();
+      renderUnitBanner();
+      renderImageryPanel();
+    });
+
+    optionsGrid.append(btn);
+  });
+
+  els.imageryBox.append(optionsGrid);
+
+  if (answered) {
+    const feedback = document.createElement("div");
+    feedback.className = `quiz-feedback ${isCorrect ? "is-correct" : "is-wrong"}`;
+
+    const msg = document.createElement("span");
+    msg.textContent = isCorrect
+      ? `정확해요! (${item.en} = ${item.ko})`
+      : `정답은 "${item.en}" (${item.ko})예요! 그림과 함께 한 번 더 읽어 보세요.`;
+
+    const nextBtn = document.createElement("button");
+    nextBtn.type = "button";
+    nextBtn.className = "quiz-next-btn";
+    nextBtn.textContent = "다음 그림";
+    nextBtn.addEventListener("click", () => {
+      state.imagery.index = (state.imagery.index + 1) % items.length;
+      state.imagery.matchSelectedId = null;
+      state.imagery.matchOptions = [];
+      renderImageryPanel();
+    });
+
+    feedback.append(msg, nextBtn);
+    els.imageryBox.append(feedback);
+  }
+}
+
 function renderAll() {
   renderHeaderAndNav();
   renderExamBanner();
@@ -2108,7 +2551,9 @@ function renderAll() {
   renderModeTabs();
   renderFlashcards();
   renderListPanel();
-  if (state.activeMode === "quiz") {
+  if (state.activeMode === "imagery") {
+    renderImageryPanel();
+  } else if (state.activeMode === "quiz") {
     renderQuizPanel();
   }
 }
@@ -2188,10 +2633,15 @@ function triggerVisibilityPull() {
 function selectLesson(lessonId) {
   if (state.activeLessonId === lessonId) return;
   stopSpeech();
+  clearImageryTimer();
   disarmResetButton();
   state.activeLessonId = lessonId;
   state.filter = "all";
   state.quiz = null;
+  state.imagery.index = 0;
+  state.imagery.revealed = false;
+  state.imagery.matchSelectedId = null;
+  state.imagery.matchOptions = [];
   resetCardOrderForLesson(false);
   saveState();
   renderAll();
@@ -2200,10 +2650,13 @@ function selectLesson(lessonId) {
 function switchMode(mode) {
   if (state.activeMode === mode) return;
   stopSpeech();
+  clearImageryTimer();
   state.activeMode = mode;
   renderModeTabs();
   if (mode === "flashcards") {
     renderFlashcards();
+  } else if (mode === "imagery") {
+    renderImageryPanel();
   } else if (mode === "list") {
     renderListPanel();
   } else if (mode === "quiz") {
@@ -2340,7 +2793,7 @@ if (els.btnSaveSyncUrl) {
 
     try {
       const remoteLessons = await fetchRemoteState(validUrl);
-      const lessonsToMerge = LESSONS.map((lesson) => {
+      const lessonsToMerge = getActiveLessons().map((lesson) => {
         const local = getHomeworkEntry(lesson.id);
         const remote = normalizeHomeworkEntry(remoteLessons[lesson.id]);
         const localHasData = local.checked || local.lastScore !== null;
@@ -2496,8 +2949,32 @@ els.btnResetUnit.addEventListener("click", () => {
 });
 
 els.tabFlashcards.addEventListener("click", () => switchMode("flashcards"));
+if (els.tabImagery) {
+  els.tabImagery.addEventListener("click", () => switchMode("imagery"));
+}
 els.tabList.addEventListener("click", () => switchMode("list"));
 els.tabQuiz.addEventListener("click", () => switchMode("quiz"));
+
+if (els.btnImageryRecall) {
+  els.btnImageryRecall.addEventListener("click", () => {
+    clearImageryTimer();
+    stopSpeech();
+    state.imagery.submode = "recall";
+    state.imagery.revealed = false;
+    renderImageryPanel();
+  });
+}
+
+if (els.btnImageryMatch) {
+  els.btnImageryMatch.addEventListener("click", () => {
+    clearImageryTimer();
+    stopSpeech();
+    state.imagery.submode = "match";
+    state.imagery.matchSelectedId = null;
+    state.imagery.matchOptions = [];
+    renderImageryPanel();
+  });
+}
 
 els.filterPills.forEach((pill) => {
   pill.addEventListener("click", () => {

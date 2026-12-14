@@ -19,14 +19,14 @@
     href="https://fonts.googleapis.com/css2?family=Lexend:wght@500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=2" />
 </head>
 <body>
   <div class="app-shell">
     <header class="site-header">
       <div class="header-main">
         <div class="brand-block">
-          <p class="grade-caption">초등학교 3학년 1학기 · 핵심 6단원</p>
+          <p class="grade-caption" id="header-grade-caption">초등학교 3학년 1학기 · 핵심 6단원</p>
           <h1>찬하의 영어 숙제 노트</h1>
         </div>
 
@@ -81,6 +81,8 @@
         현재 브라우저에서는 음성 합성(TTS)을 지원하지 않아 발음 재생이 제한됩니다.
       </div>
     </header>
+
+    <div class="level-switcher" id="level-switcher" role="group" aria-label="학습 과정 선택"></div>
 
     <nav class="lesson-nav" id="lesson-nav" aria-label="단원 선택"></nav>
 
@@ -162,6 +164,16 @@
         <button
           type="button"
           class="mode-tab"
+          id="tab-imagery"
+          role="tab"
+          aria-selected="false"
+          aria-controls="panel-imagery"
+        >
+          이미지 트레이닝
+        </button>
+        <button
+          type="button"
+          class="mode-tab"
           id="tab-list"
           role="tab"
           aria-selected="false"
@@ -228,8 +240,10 @@
                 </div>
 
                 <div class="card-center-front">
-                  <span class="card-emoji" id="card-emoji-front" aria-hidden="true">👋</span>
+                  <div class="card-visual-front" id="card-visual-front" aria-hidden="true"></div>
+                  <span class="card-emoji" id="card-emoji-front" aria-hidden="true" hidden>👋</span>
                   <p class="card-english" id="card-english-front">Hello, I'm Chanha.</p>
+                  <p class="card-cue-front" id="card-cue-front"></p>
                   <button type="button" class="speak-pill-btn" id="btn-speak-front">
                     <svg class="speaker-icon" viewBox="0 0 24 24" aria-hidden="true">
                       <path
@@ -324,7 +338,30 @@
         </div>
       </section>
 
-      <!-- 2. 발음·목록 듣기 뷰 -->
+      <!-- 2. 이미지 트레이닝 뷰 -->
+      <section
+        id="panel-imagery"
+        class="mode-panel"
+        role="tabpanel"
+        aria-labelledby="tab-imagery"
+        hidden
+      >
+        <div class="imagery-toolbar">
+          <div class="imagery-submodes" role="group" aria-label="이미지 트레이닝 방식">
+            <button type="button" class="filter-pill is-active" id="btn-imagery-recall" data-imagery-mode="recall">
+              장면 떠올리기 (3초 훈련)
+            </button>
+            <button type="button" class="filter-pill" id="btn-imagery-match" data-imagery-mode="match">
+              그림 보고 영어 맞히기
+            </button>
+          </div>
+          <span class="imagery-counter" id="imagery-counter">1 / 12</span>
+        </div>
+
+        <div class="imagery-box" id="imagery-box"></div>
+      </section>
+
+      <!-- 3. 발음·목록 듣기 뷰 -->
       <section
         id="panel-list"
         class="mode-panel"
@@ -524,6 +561,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js"></script>
+  <script type="module" src="./app.js?v=2"></script>
 </body>
 </html>
