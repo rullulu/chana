@@ -1781,6 +1781,7 @@ export const LEVEL2_LESSONS = [
 export const LEVELS = [
   {
     id: "level-1",
+    grade: "초3 1학기",
     shortLabel: "Level 1",
     label: "Level 1 · 기본",
     badge: "3학년 1학기",
@@ -1791,6 +1792,7 @@ export const LEVELS = [
   },
   {
     id: "level-2",
+    grade: "초3 1학기",
     shortLabel: "Level 2",
     label: "Level 2 · 심화",
     badge: "실력 업!",

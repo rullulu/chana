@@ -1,4 +1,4 @@
-import { LESSONS, LEVEL2_LESSONS, LEVELS } from "./data.js?v=6";
+import { LESSONS, LEVEL2_LESSONS, LEVELS } from "./data.js?v=7";
 import { getImageCue, renderSceneMarkup } from "./visuals.js?v=6";
 
 const STORAGE_KEY = "chana_eng3_s1_v1";
@@ -7,6 +7,7 @@ const DEFAULT_FIREBASE_DB_URL = "";
 const FIREBASE_ROOT_PATH = "chana_eng3_s1";
 const FIREBASE_HW_PATH = "chana_eng3_s1/homework";
 const FIREBASE_EXAM_PATH = "chana_eng3_s1/exam";
+const FIREBASE_EXAM_HISTORY_PATH = "chana_eng3_s1/exam_history";
 const FIREBASE_CARDS_PATH = "chana_eng3_s1/cards";
 const EXAM_PASSWORD = "1234";
 const EXAM_TOTAL_QUESTIONS = 12;
@@ -38,6 +39,31 @@ function getLevelConfig(levelId) {
 
 function getLevelForLessonId(lessonId) {
   return LEVELS.find((lvl) => lvl.lessons.some((l) => l.id === lessonId)) || LEVELS[0];
+}
+
+function getLevelHwKey(levelConfig) {
+  const path = String(levelConfig?.firebaseHwPath || FIREBASE_HW_PATH);
+  const parts = path.split("/").filter(Boolean);
+  return parts[parts.length - 1] || "homework";
+}
+
+function getLevelExamKey(levelConfig) {
+  const path = String(levelConfig?.firebaseExamPath || FIREBASE_EXAM_PATH);
+  const parts = path.split("/").filter(Boolean);
+  return parts[parts.length - 1] || "exam";
+}
+
+function findLevelByHwKey(hwKey) {
+  return LEVELS.find((lvl) => getLevelHwKey(lvl) === hwKey) || null;
+}
+
+function findLevelByExamKey(examKey) {
+  return LEVELS.find((lvl) => getLevelExamKey(lvl) === examKey) || null;
+}
+
+function getLevelLabelWithGrade(levelConfig) {
+  if (!levelConfig) return "";
+  return levelConfig.grade ? `${levelConfig.grade} · ${levelConfig.label}` : levelConfig.label;
 }
 
 function getActiveLevelConfig() {
@@ -95,6 +121,180 @@ function normalizeExamResult(entry) {
   };
 }
 
+function generateExamRecordId(nowMs = Date.now()) {
+  const rand = Math.random().toString(36).slice(2, 6);
+  return `ex_${nowMs}_${rand}`;
+}
+
+function normalizeWrongItems(raw) {
+  if (!Array.isArray(raw)) return [];
+  const items = [];
+  for (let i = 0; i < raw.length && items.length < 20; i += 1) {
+    const entry = raw[i];
+    if (!entry || typeof entry !== "object") continue;
+    const en = String(entry.en || "").trim().slice(0, 120);
+    const ko = String(entry.ko || "").trim().slice(0, 120);
+    if (!en && !ko) continue;
+    const rawNum = Number(entry.lessonNumber);
+    const lessonNumber = Number.isFinite(rawNum) && rawNum > 0 ? Math.floor(rawNum) : 0;
+    items.push({ lessonNumber, en, ko });
+  }
+  return items;
+}
+
+function normalizeExamHistoryRecord(raw, fallbackId = "") {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const id = String(raw.id || fallbackId || "").trim().slice(0, 64);
+  if (!id) return null;
+  const rawScore = Number(raw.score);
+  if (!Number.isFinite(rawScore) || rawScore < 0) return null;
+  const score = Math.floor(rawScore);
+
+  const rawTotal = Number(raw.totalQuestions);
+  const totalQuestions =
+    Number.isFinite(rawTotal) && rawTotal >= 1 ? Math.floor(rawTotal) : EXAM_TOTAL_QUESTIONS;
+  const rawPassScore = Number(raw.passScore);
+  const passScore =
+    Number.isFinite(rawPassScore) && rawPassScore >= 1 ? Math.floor(rawPassScore) : EXAM_PASS_SCORE;
+  const levelId = String(raw.levelId || "level-1").trim().slice(0, 40) || "level-1";
+  const levelConfig = LEVELS.find((lvl) => lvl.id === levelId) || null;
+  const grade =
+    String(raw.grade || levelConfig?.grade || levelConfig?.badge || "초3 1학기").trim().slice(0, 40);
+  const levelLabel =
+    String(raw.levelLabel || levelConfig?.label || levelId).trim().slice(0, 60);
+  const examTitle =
+    String(
+      raw.examTitle ||
+        `${levelConfig ? levelConfig.shortLabel : levelId} ${levelConfig ? levelConfig.lessons.length : 6}단원 종합 시험`
+    )
+      .trim()
+      .slice(0, 80);
+  const rawMs = Number(raw.createdAtMs);
+  const createdAtMs = Number.isFinite(rawMs) && rawMs > 0 ? Math.floor(rawMs) : 0;
+  const passed =
+    typeof raw.passed === "boolean" ? raw.passed : score >= passScore;
+  const parentChecked = Boolean(raw.parentChecked);
+  const parentCheckedAt = parentChecked
+    ? String(raw.parentCheckedAt || "").trim().slice(0, 40)
+    : "";
+
+  return {
+    id,
+    grade,
+    levelId,
+    levelLabel,
+    examTitle,
+    score,
+    totalQuestions,
+    passScore,
+    passed,
+    takenAt: String(raw.takenAt || "").trim().slice(0, 40),
+    createdAtMs,
+    parentChecked,
+    parentCheckedAt,
+    wrongItems: normalizeWrongItems(raw.wrongItems)
+  };
+}
+
+function normalizeExamHistoryMap(raw) {
+  const map = {};
+  if (!raw || typeof raw !== "object") return map;
+  if (Array.isArray(raw)) {
+    raw.forEach((entry) => {
+      const norm = normalizeExamHistoryRecord(entry);
+      if (norm) map[norm.id] = norm;
+    });
+    return map;
+  }
+  Object.entries(raw).forEach(([key, value]) => {
+    const norm = normalizeExamHistoryRecord(value, key);
+    if (norm) {
+      map[norm.id] = norm;
+    }
+  });
+  return map;
+}
+
+function compareExamRecordsDesc(a, b) {
+  const msDiff = (b.createdAtMs || 0) - (a.createdAtMs || 0);
+  if (msDiff !== 0) return msDiff;
+  return String(b.id || "").localeCompare(String(a.id || ""));
+}
+
+function getSortedExamHistoryList(levelFilter = "all", historyMap = state.examHistory) {
+  const list = Object.values(historyMap || {}).filter(Boolean);
+  const filtered =
+    !levelFilter || levelFilter === "all"
+      ? list
+      : list.filter((rec) => rec.levelId === levelFilter);
+  return filtered.sort(compareExamRecordsDesc);
+}
+
+function getExamAttemptIndexMap(historyMap = state.examHistory) {
+  const list = Object.values(historyMap || {}).filter(Boolean).slice();
+  list.sort((a, b) => compareExamRecordsDesc(b, a));
+  const countsByLevel = new Map();
+  const attemptMap = new Map();
+  list.forEach((rec) => {
+    const nextNum = (countsByLevel.get(rec.levelId) || 0) + 1;
+    countsByLevel.set(rec.levelId, nextNum);
+    attemptMap.set(rec.id, nextNum);
+  });
+  return attemptMap;
+}
+
+function mergeTwoExamSummaries(primary, secondary) {
+  const a = normalizeExamResult(primary);
+  const b = normalizeExamResult(secondary);
+  if (a.lastScore === null && a.bestScore === null) return b;
+  if (b.lastScore === null && b.bestScore === null) return a;
+  const bestScore =
+    a.bestScore !== null && b.bestScore !== null
+      ? Math.max(a.bestScore, b.bestScore)
+      : a.bestScore ?? b.bestScore;
+  const aTime = String(a.updatedAt || "");
+  const bTime = String(b.updatedAt || "");
+  const pickB = b.lastScore !== null && (a.lastScore === null || bTime > aTime);
+  const latest = pickB ? b : a;
+  return normalizeExamResult({
+    lastScore: latest.lastScore,
+    bestScore,
+    totalQuestions: latest.totalQuestions || a.totalQuestions || b.totalQuestions || EXAM_TOTAL_QUESTIONS,
+    passed: Boolean(a.passed || b.passed),
+    updatedAt: latest.updatedAt || a.updatedAt || b.updatedAt
+  });
+}
+
+function recomputeExamSummaryForLevel(levelId, remoteSummary = null, historyMap = state.examHistory, summaryByLevel = state.examResultByLevel) {
+  const records = getSortedExamHistoryList(levelId, historyMap);
+  const existing = summaryByLevel?.[levelId] ? normalizeExamResult(summaryByLevel[levelId]) : createEmptyExamResult();
+  const remote = remoteSummary ? normalizeExamResult(remoteSummary) : createEmptyExamResult();
+  let merged = mergeTwoExamSummaries(existing, remote);
+
+  if (records.length > 0) {
+    const latest = records[0];
+    const bestFromHistory = Math.max(...records.map((r) => r.score));
+    const passedFromHistory = records.some((r) => r.passed);
+    const bestScore =
+      merged.bestScore !== null ? Math.max(bestFromHistory, merged.bestScore) : bestFromHistory;
+    merged = normalizeExamResult({
+      lastScore: latest.score,
+      bestScore,
+      totalQuestions: latest.totalQuestions || EXAM_TOTAL_QUESTIONS,
+      passed: Boolean(passedFromHistory || merged.passed),
+      updatedAt: latest.takenAt || merged.updatedAt
+    });
+  }
+
+  if (summaryByLevel) {
+    summaryByLevel[levelId] = merged;
+  }
+  if (typeof state !== "undefined" && state.examResultByLevel === summaryByLevel && state.activeLevel === levelId) {
+    state.examResult = merged;
+  }
+  return merged;
+}
+
 function createEmptyHomeworkEntry() {
   return {
     checked: false,
@@ -114,18 +314,25 @@ function createEmptyHomeworkMap(lessons = LESSONS) {
   return map;
 }
 
+function createDefaultLevelMaps() {
+  const homeworkByLevel = {};
+  const examResultByLevel = {};
+  const activeLessonByLevel = {};
+  LEVELS.forEach((lvl) => {
+    homeworkByLevel[lvl.id] = createEmptyHomeworkMap(lvl.lessons);
+    examResultByLevel[lvl.id] = createEmptyExamResult();
+    activeLessonByLevel[lvl.id] = lvl.lessons[0]?.id || "";
+  });
+  return { homeworkByLevel, examResultByLevel, activeLessonByLevel };
+}
+
 const DEFAULT_PERSISTED = {
   masteredIds: [],
   reviewIds: [],
-  activeLevel: "level-1",
-  homeworkMap: createEmptyHomeworkMap(LESSONS),
-  homeworkMapL2: createEmptyHomeworkMap(LEVEL2_LESSONS),
-  examResult: createEmptyExamResult(),
-  examResultL2: createEmptyExamResult(),
+  activeLevel: LEVELS[0]?.id || "level-1",
+  examHistory: {},
   rate: 1,
-  repeatTwice: false,
-  activeLessonId: LESSONS[0].id,
-  activeLessonIdL2: LEVEL2_LESSONS[0].id
+  repeatTwice: false
 };
 
 function normalizeScoreValue(val) {
@@ -163,50 +370,71 @@ function normalizeHomeworkEntry(entry) {
 }
 
 function loadState() {
+  const defaults = createDefaultLevelMaps();
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
       return {
         ...DEFAULT_PERSISTED,
-        homeworkMap: createEmptyHomeworkMap(LESSONS),
-        homeworkMapL2: createEmptyHomeworkMap(LEVEL2_LESSONS),
-        examResult: createEmptyExamResult(),
-        examResultL2: createEmptyExamResult()
+        ...defaults,
+        examHistory: {}
       };
     }
     const parsed = JSON.parse(raw);
-    const activeLevel = parsed.activeLevel === "level-2" ? "level-2" : "level-1";
-    const validLesson = LESSONS.some((l) => l.id === parsed.activeLessonId)
-      ? parsed.activeLessonId
-      : LESSONS[0].id;
-    const validLessonL2 = LEVEL2_LESSONS.some((l) => l.id === parsed.activeLessonIdL2)
-      ? parsed.activeLessonIdL2
-      : LEVEL2_LESSONS[0].id;
+    const activeLevel = LEVELS.some((lvl) => lvl.id === parsed.activeLevel)
+      ? parsed.activeLevel
+      : LEVELS[0].id;
 
-    const homeworkMap = createEmptyHomeworkMap(LESSONS);
-    if (parsed.homeworkMap && typeof parsed.homeworkMap === "object") {
-      LESSONS.forEach((lesson) => {
-        if (parsed.homeworkMap[lesson.id]) {
-          homeworkMap[lesson.id] = normalizeHomeworkEntry(parsed.homeworkMap[lesson.id]);
-        }
-      });
-    }
+    const homeworkByLevel = { ...defaults.homeworkByLevel };
+    const examResultByLevel = { ...defaults.examResultByLevel };
+    const activeLessonByLevel = { ...defaults.activeLessonByLevel };
 
-    const homeworkMapL2 = createEmptyHomeworkMap(LEVEL2_LESSONS);
-    if (parsed.homeworkMapL2 && typeof parsed.homeworkMapL2 === "object") {
-      LEVEL2_LESSONS.forEach((lesson) => {
-        if (parsed.homeworkMapL2[lesson.id]) {
-          homeworkMapL2[lesson.id] = normalizeHomeworkEntry(parsed.homeworkMapL2[lesson.id]);
-        }
-      });
-    }
+    LEVELS.forEach((lvl) => {
+      const legacyHw =
+        lvl.id === "level-1"
+          ? parsed.homeworkMap
+          : lvl.id === "level-2"
+            ? parsed.homeworkMapL2
+            : null;
+      const rawHw = parsed.homeworkByLevel?.[lvl.id] || legacyHw;
+      if (rawHw && typeof rawHw === "object") {
+        lvl.lessons.forEach((lesson) => {
+          if (rawHw[lesson.id]) {
+            homeworkByLevel[lvl.id][lesson.id] = normalizeHomeworkEntry(rawHw[lesson.id]);
+          }
+        });
+      }
+
+      const legacyExam =
+        lvl.id === "level-1"
+          ? parsed.examResult
+          : lvl.id === "level-2"
+            ? parsed.examResultL2
+            : null;
+      const rawExam = parsed.examResultByLevel?.[lvl.id] || legacyExam;
+      if (rawExam && typeof rawExam === "object") {
+        examResultByLevel[lvl.id] = normalizeExamResult(rawExam);
+      }
+
+      const legacyLesson =
+        lvl.id === "level-1"
+          ? parsed.activeLessonId
+          : lvl.id === "level-2"
+            ? parsed.activeLessonIdL2
+            : "";
+      const candidateLesson = parsed.activeLessonByLevel?.[lvl.id] || legacyLesson;
+      activeLessonByLevel[lvl.id] = lvl.lessons.some((l) => l.id === candidateLesson)
+        ? candidateLesson
+        : lvl.lessons[0]?.id || "";
+    });
 
     // Backward compatibility: migrate legacy quizPassedUnits
-    if (Array.isArray(parsed.quizPassedUnits)) {
+    const l1Hw = homeworkByLevel["level-1"];
+    if (l1Hw && Array.isArray(parsed.quizPassedUnits)) {
       parsed.quizPassedUnits.forEach((lessonId) => {
-        if (homeworkMap[lessonId] && !homeworkMap[lessonId].checked) {
-          homeworkMap[lessonId] = normalizeHomeworkEntry({
-            ...homeworkMap[lessonId],
+        if (l1Hw[lessonId] && !l1Hw[lessonId].checked) {
+          l1Hw[lessonId] = normalizeHomeworkEntry({
+            ...l1Hw[lessonId],
             checked: true,
             source: "퀴즈 통과"
           });
@@ -214,26 +442,27 @@ function loadState() {
       });
     }
 
+    const examHistory = normalizeExamHistoryMap(parsed.examHistory);
+    LEVELS.forEach((lvl) => {
+      recomputeExamSummaryForLevel(lvl.id, null, examHistory, examResultByLevel);
+    });
+
     return {
       masteredIds: Array.isArray(parsed.masteredIds) ? parsed.masteredIds : [],
       reviewIds: Array.isArray(parsed.reviewIds) ? parsed.reviewIds : [],
       activeLevel,
-      homeworkMap,
-      homeworkMapL2,
-      examResult: normalizeExamResult(parsed.examResult),
-      examResultL2: normalizeExamResult(parsed.examResultL2),
+      homeworkByLevel,
+      examResultByLevel,
+      activeLessonByLevel,
+      examHistory,
       rate: parsed.rate === 0.75 ? 0.75 : 1,
-      repeatTwice: Boolean(parsed.repeatTwice),
-      activeLessonId: validLesson,
-      activeLessonIdL2: validLessonL2
+      repeatTwice: Boolean(parsed.repeatTwice)
     };
   } catch {
     return {
       ...DEFAULT_PERSISTED,
-      homeworkMap: createEmptyHomeworkMap(LESSONS),
-      homeworkMapL2: createEmptyHomeworkMap(LEVEL2_LESSONS),
-      examResult: createEmptyExamResult(),
-      examResultL2: createEmptyExamResult()
+      ...defaults,
+      examHistory: {}
     };
   }
 }
@@ -373,31 +602,22 @@ const initialSyncUrl = loadSyncUrl();
 
 const state = {
   activeLevel: persisted.activeLevel,
+  activeLessonByLevel: persisted.activeLessonByLevel,
   activeLessonId:
-    persisted.activeLevel === "level-2" ? persisted.activeLessonIdL2 : persisted.activeLessonId,
-  activeLessonByLevel: {
-    "level-1": persisted.activeLessonId,
-    "level-2": persisted.activeLessonIdL2
-  },
-  activeMode: "flashcards", // "flashcards" | "imagery" | "sentences" | "list" | "quiz"
+    persisted.activeLessonByLevel[persisted.activeLevel] || getLevelConfig(persisted.activeLevel).lessons[0].id,
+  activeMode: "flashcards", // "flashcards" | "imagery" | "sentences" | "list" | "quiz" | "exam-history"
   filter: "all", // "all" | "expression" | "word" | "review"
   cardOrderIds: [],
   cardIndex: 0,
   isFlipped: false,
   masteredSet: new Set(persisted.masteredIds),
   reviewSet: new Set(persisted.reviewIds),
-  homeworkByLevel: {
-    "level-1": persisted.homeworkMap,
-    "level-2": persisted.homeworkMapL2
-  },
-  homeworkMap:
-    persisted.activeLevel === "level-2" ? persisted.homeworkMapL2 : persisted.homeworkMap,
-  examResultByLevel: {
-    "level-1": persisted.examResult,
-    "level-2": persisted.examResultL2
-  },
-  examResult:
-    persisted.activeLevel === "level-2" ? persisted.examResultL2 : persisted.examResult,
+  homeworkByLevel: persisted.homeworkByLevel,
+  homeworkMap: persisted.homeworkByLevel[persisted.activeLevel],
+  examResultByLevel: persisted.examResultByLevel,
+  examResult: persisted.examResultByLevel[persisted.activeLevel],
+  examHistory: persisted.examHistory || {},
+  examHistoryFilter: "all",
   rate: persisted.rate,
   repeatTwice: persisted.repeatTwice,
   speakingTargetId: null,
@@ -426,6 +646,7 @@ const state = {
   syncNeedsRulesUpdate: false,
   pendingLessonOps: new Map(),
   pendingCardOps: new Map(),
+  pendingExamHistoryOps: new Map(),
   syncWriteSeq: 0,
   eventSource: null,
   streamConnected: false,
@@ -441,7 +662,7 @@ function saveState() {
     state.examResultByLevel[state.activeLevel] = state.examResult;
     state.activeLessonByLevel[state.activeLevel] = state.activeLessonId;
 
-    const hw1 = state.homeworkByLevel["level-1"];
+    const hw1 = state.homeworkByLevel["level-1"] || {};
     const quizPassedUnits = LESSONS.filter((l) => Boolean(hw1[l.id]?.checked)).map((l) => l.id);
     window.localStorage.setItem(
       STORAGE_KEY,
@@ -449,15 +670,19 @@ function saveState() {
         masteredIds: Array.from(state.masteredSet),
         reviewIds: Array.from(state.reviewSet),
         activeLevel: state.activeLevel,
+        homeworkByLevel: state.homeworkByLevel,
+        examResultByLevel: state.examResultByLevel,
+        activeLessonByLevel: state.activeLessonByLevel,
+        examHistory: state.examHistory,
         homeworkMap: hw1,
-        homeworkMapL2: state.homeworkByLevel["level-2"],
-        examResult: state.examResultByLevel["level-1"],
-        examResultL2: state.examResultByLevel["level-2"],
+        homeworkMapL2: state.homeworkByLevel["level-2"] || {},
+        examResult: state.examResultByLevel["level-1"] || createEmptyExamResult(),
+        examResultL2: state.examResultByLevel["level-2"] || createEmptyExamResult(),
         quizPassedUnits,
         rate: state.rate,
         repeatTwice: state.repeatTwice,
-        activeLessonId: state.activeLessonByLevel["level-1"],
-        activeLessonIdL2: state.activeLessonByLevel["level-2"]
+        activeLessonId: state.activeLessonByLevel["level-1"] || LESSONS[0].id,
+        activeLessonIdL2: state.activeLessonByLevel["level-2"] || LEVEL2_LESSONS[0].id
       })
     );
   } catch {
@@ -496,11 +721,15 @@ const els = {
   tabSentences: document.getElementById("tab-sentences"),
   tabList: document.getElementById("tab-list"),
   tabQuiz: document.getElementById("tab-quiz"),
+  tabExamHistory: document.getElementById("tab-exam-history"),
+  examHistoryTabBadge: document.getElementById("exam-history-tab-badge"),
   panelFlashcards: document.getElementById("panel-flashcards"),
   panelImagery: document.getElementById("panel-imagery"),
   panelSentences: document.getElementById("panel-sentences"),
   panelList: document.getElementById("panel-list"),
   panelQuiz: document.getElementById("panel-quiz"),
+  panelExamHistory: document.getElementById("panel-exam-history"),
+  examHistoryBox: document.getElementById("exam-history-box"),
   sentencesBox: document.getElementById("sentences-box"),
   btnImageryRecall: document.getElementById("btn-imagery-recall"),
   btnImageryMatch: document.getElementById("btn-imagery-match"),
@@ -567,6 +796,7 @@ const els = {
   examScorePill: document.getElementById("exam-score-pill"),
   examBannerTitle: document.getElementById("exam-banner-title"),
   examBannerDesc: document.getElementById("exam-banner-desc"),
+  btnViewExamHistory: document.getElementById("btn-view-exam-history"),
   btnOpenExam: document.getElementById("btn-open-exam"),
   examModalBackdrop: document.getElementById("exam-modal-backdrop"),
   btnCloseExamModal: document.getElementById("btn-close-exam-modal"),
@@ -808,7 +1038,7 @@ function getSyncedQuizScoreTotals() {
 }
 
 function isValidLessonId(lessonId) {
-  return getActiveLessons().some((lesson) => lesson.id === lessonId);
+  return LEVELS.some((lvl) => lvl.lessons.some((lesson) => lesson.id === lessonId));
 }
 
 function formatNowTimeShort() {
@@ -869,6 +1099,19 @@ function getExamUrl(dbUrl, levelId = state.activeLevel) {
   if (!clean) return "";
   const examPath = getLevelConfig(levelId).firebaseExamPath || FIREBASE_EXAM_PATH;
   return `${clean}/${examPath}.json`;
+}
+
+function getExamHistoryCollectionUrl(dbUrl) {
+  const clean = normalizeFirebaseDbUrl(dbUrl);
+  if (!clean) return "";
+  return `${clean}/${FIREBASE_EXAM_HISTORY_PATH}.json`;
+}
+
+function getExamHistoryRecordUrl(dbUrl, recordId) {
+  const clean = normalizeFirebaseDbUrl(dbUrl);
+  const id = String(recordId || "").trim();
+  if (!clean || !id) return "";
+  return `${clean}/${FIREBASE_EXAM_HISTORY_PATH}/${encodeURIComponent(id)}.json`;
 }
 
 function getCardsCollectionUrl(dbUrl) {
@@ -965,12 +1208,62 @@ function applyRemoteLessons(lessonsPayload) {
 }
 
 function applyRemoteExamForLevel(levelId, examPayload) {
-  const normalized =
-    examPayload && typeof examPayload === "object" && !Array.isArray(examPayload)
-      ? normalizeExamResult(examPayload)
-      : createEmptyExamResult();
-  state.examResultByLevel[levelId] = normalized;
-  state.examResult = state.examResultByLevel[state.activeLevel];
+  recomputeExamSummaryForLevel(levelId, examPayload, state.examHistory, state.examResultByLevel);
+}
+
+const inFlightMissingExamUploads = new Set();
+
+async function syncMissingExamHistoryToRemote(dbUrl, missingRecords) {
+  if (!dbUrl || !Array.isArray(missingRecords) || missingRecords.length === 0) return;
+  const touchedLevels = new Set();
+  await Promise.all(
+    missingRecords.map(async (rec) => {
+      if (!rec || !rec.id || inFlightMissingExamUploads.has(rec.id)) return;
+      inFlightMissingExamUploads.add(rec.id);
+      try {
+        const res = await putExamHistoryRecordRemote(dbUrl, rec);
+        if (res.ok) {
+          touchedLevels.add(rec.levelId);
+        }
+      } finally {
+        inFlightMissingExamUploads.delete(rec.id);
+      }
+    })
+  );
+  for (const levelId of touchedLevels) {
+    const summary = state.examResultByLevel[levelId];
+    if (summary && summary.lastScore !== null) {
+      await putExamRemote(dbUrl, summary, levelId);
+    }
+  }
+}
+
+function applyRemoteExamHistory(remotePayload) {
+  const remoteMap = normalizeExamHistoryMap(remotePayload);
+  const localMap = state.examHistory || {};
+  Object.entries(remoteMap).forEach(([recordId, remoteRec]) => {
+    if (state.pendingExamHistoryOps.has(recordId)) return;
+    localMap[recordId] = remoteRec;
+  });
+  state.examHistory = localMap;
+
+  const missingOnRemote = Object.values(localMap).filter(
+    (rec) =>
+      rec &&
+      rec.id &&
+      !Object.prototype.hasOwnProperty.call(remoteMap, rec.id) &&
+      !state.pendingExamHistoryOps.has(rec.id)
+  );
+
+  const levelIds = new Set(LEVELS.map((lvl) => lvl.id));
+  Object.values(localMap).forEach((rec) => {
+    if (rec?.levelId) levelIds.add(rec.levelId);
+  });
+  levelIds.forEach((levelId) => {
+    recomputeExamSummaryForLevel(levelId, null, state.examHistory, state.examResultByLevel);
+  });
+
+  return missingOnRemote;
 }
 
 function applySingleCardStatus(cardId, status) {
@@ -1002,12 +1295,18 @@ function applyRemoteRootSnapshot(rootPayload) {
     rootPayload && typeof rootPayload === "object" && !Array.isArray(rootPayload)
       ? rootPayload
       : {};
-  applyRemoteLessonsForLevel("level-1", rootObj.homework);
-  applyRemoteLessonsForLevel("level-2", rootObj.homework_l2);
-  applyRemoteExamForLevel("level-1", rootObj.exam);
-  applyRemoteExamForLevel("level-2", rootObj.exam_l2);
+  LEVELS.forEach((lvl) => {
+    const hwKey = getLevelHwKey(lvl);
+    const examKey = getLevelExamKey(lvl);
+    applyRemoteLessonsForLevel(lvl.id, rootObj[hwKey]);
+    applyRemoteExamForLevel(lvl.id, rootObj[examKey]);
+  });
+  const missingExamRecords = applyRemoteExamHistory(rootObj.exam_history);
   applyRemoteCards(rootObj.cards);
   saveState();
+  if (state.syncUrl && missingExamRecords.length > 0) {
+    syncMissingExamHistoryToRemote(state.syncUrl, missingExamRecords);
+  }
 }
 
 function renderHomeworkViews() {
@@ -1016,12 +1315,16 @@ function renderHomeworkViews() {
   renderExamBanner();
   renderUnitBanner();
   renderQuizHomeworkBar();
+  renderExamHistoryTabBadge();
 }
 
 function renderSyncedViews() {
   renderHomeworkViews();
   renderFlashcards();
   renderListPanel();
+  if (state.activeMode === "exam-history") {
+    renderExamHistoryPanel();
+  }
   if (els.syncModalBackdrop && !els.syncModalBackdrop.hidden) {
     renderSyncModalState();
   }
@@ -1092,36 +1395,153 @@ async function putExamRemote(dbUrl, examResult, levelId = state.activeLevel) {
   }
 }
 
-async function saveExamResult(score, totalQuestions) {
+async function putExamHistoryRecordRemote(dbUrl, record) {
+  const url = getExamHistoryRecordUrl(dbUrl, record?.id);
+  if (!url) return { ok: false, status: 0 };
+  try {
+    const res = await fetch(url, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(record)
+    });
+    return { ok: res.ok, status: res.status };
+  } catch {
+    return { ok: false, status: 0 };
+  }
+}
+
+async function fetchRemoteExamHistory(dbUrl) {
+  const url = getExamHistoryCollectionUrl(dbUrl);
+  if (!url) return null;
+  try {
+    const res = await fetch(url, { method: "GET", cache: "no-store" });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data === null) return {};
+    if (!data || typeof data !== "object") return null;
+    return normalizeExamHistoryMap(data);
+  } catch {
+    return null;
+  }
+}
+
+async function saveExamResult(score, totalQuestions, wrongItems = [], targetLevelId = state.activeLevel) {
   state.syncWriteSeq += 1;
-  const activeLevelId = state.activeLevel;
-  const prevBest = state.examResult?.bestScore;
-  const bestScore = prevBest !== null && prevBest !== undefined ? Math.max(prevBest, score) : score;
-  const nextResult = normalizeExamResult({
-    lastScore: score,
-    bestScore,
+  const levelConfig = getLevelConfig(targetLevelId);
+  const nowMs = Date.now();
+  const takenAt = formatNowTimestampKst();
+  const record = normalizeExamHistoryRecord({
+    id: generateExamRecordId(nowMs),
+    grade: levelConfig.grade || levelConfig.badge || "초3 1학기",
+    levelId: levelConfig.id,
+    levelLabel: levelConfig.label,
+    examTitle: `${levelConfig.shortLabel} ${levelConfig.lessons.length}단원 종합 시험`,
+    score,
     totalQuestions,
+    passScore: EXAM_PASS_SCORE,
     passed: score >= EXAM_PASS_SCORE,
-    updatedAt: formatNowTimestampKst()
+    takenAt,
+    createdAtMs: nowMs,
+    parentChecked: false,
+    parentCheckedAt: "",
+    wrongItems
   });
-  state.examResultByLevel[activeLevelId] = nextResult;
-  state.examResult = nextResult;
+
+  if (!record) return;
+
+  const opToken = (state.pendingExamHistoryOps.get(record.id) || 0) + 1;
+  state.pendingExamHistoryOps.set(record.id, opToken);
+  state.examHistory[record.id] = record;
+
+  const nextResult = recomputeExamSummaryForLevel(
+    levelConfig.id,
+    null,
+    state.examHistory,
+    state.examResultByLevel
+  );
   saveState();
   renderExamBanner();
+  renderExamHistoryTabBadge();
+  renderExamHistoryPanel();
 
   if (state.syncUrl) {
-    const result = await putExamRemote(state.syncUrl, nextResult, activeLevelId);
-    if (result.ok) {
+    try {
+      const [historyRes, summaryRes] = await Promise.all([
+        putExamHistoryRecordRemote(state.syncUrl, record),
+        putExamRemote(state.syncUrl, nextResult, levelConfig.id)
+      ]);
+      if (historyRes.ok || summaryRes.ok) {
+        state.syncStatus = "synced";
+        state.syncMessage = "";
+        state.lastSyncedAt = formatNowTimeShort();
+        renderSyncBar();
+      } else if (
+        historyRes.status === 401 ||
+        historyRes.status === 403 ||
+        summaryRes.status === 401 ||
+        summaryRes.status === 403
+      ) {
+        state.syncNeedsRulesUpdate = true;
+        renderSyncBar();
+        if (els.syncModalBackdrop && !els.syncModalBackdrop.hidden) {
+          renderSyncModalState();
+        }
+      }
+    } finally {
+      if (state.pendingExamHistoryOps.get(record.id) === opToken) {
+        state.pendingExamHistoryOps.delete(record.id);
+      }
+    }
+  } else {
+    state.pendingExamHistoryOps.delete(record.id);
+  }
+}
+
+async function toggleExamRecordParentCheck(recordId) {
+  const prev = state.examHistory?.[recordId];
+  if (!prev) return;
+
+  state.syncWriteSeq += 1;
+  const nextChecked = !prev.parentChecked;
+  const updated = normalizeExamHistoryRecord(
+    {
+      ...prev,
+      parentChecked: nextChecked,
+      parentCheckedAt: nextChecked ? formatNowTimestampKst() : ""
+    },
+    recordId
+  );
+  if (!updated) return;
+
+  const opToken = (state.pendingExamHistoryOps.get(recordId) || 0) + 1;
+  state.pendingExamHistoryOps.set(recordId, opToken);
+  state.examHistory[recordId] = updated;
+  saveState();
+  renderExamHistoryTabBadge();
+  renderExamHistoryPanel();
+
+  if (!state.syncUrl) {
+    state.pendingExamHistoryOps.delete(recordId);
+    return;
+  }
+
+  try {
+    const res = await putExamHistoryRecordRemote(state.syncUrl, updated);
+    if (res.ok) {
       state.syncStatus = "synced";
       state.syncMessage = "";
       state.lastSyncedAt = formatNowTimeShort();
       renderSyncBar();
-    } else if (result.status === 401 || result.status === 403) {
+    } else if (res.status === 401 || res.status === 403) {
       state.syncNeedsRulesUpdate = true;
       renderSyncBar();
       if (els.syncModalBackdrop && !els.syncModalBackdrop.hidden) {
         renderSyncModalState();
       }
+    }
+  } finally {
+    if (state.pendingExamHistoryOps.get(recordId) === opToken) {
+      state.pendingExamHistoryOps.delete(recordId);
     }
   }
 }
@@ -1303,62 +1723,97 @@ function handleFirebaseRootStreamPut(rawData) {
   if (path === "/") {
     applyRemoteRootSnapshot(data);
     updated = true;
-  } else if (path === "/homework") {
-    applyRemoteLessonsForLevel("level-1", data);
+  } else if (path === "/exam_history") {
+    const missing = applyRemoteExamHistory(data);
     saveState();
-    updated = true;
-  } else if (path === "/homework_l2") {
-    applyRemoteLessonsForLevel("level-2", data);
-    saveState();
-    updated = true;
-  } else if (path === "/exam") {
-    applyRemoteExamForLevel("level-1", data);
-    saveState();
-    updated = true;
-  } else if (path === "/exam_l2") {
-    applyRemoteExamForLevel("level-2", data);
-    saveState();
+    if (state.syncUrl && missing.length > 0) {
+      syncMissingExamHistoryToRemote(state.syncUrl, missing);
+    }
     updated = true;
   } else if (path === "/cards") {
     applyRemoteCards(data);
     saveState();
     updated = true;
   } else {
-    let m;
-    if ((m = path.match(/^\/(homework|homework_l2)\/((?:l2-)?lesson-[1-6])$/))) {
-      const [, hwKey, lessonId] = m;
-      const levelId = hwKey === "homework_l2" ? "level-2" : "level-1";
-      if (!state.pendingLessonOps.has(lessonId)) {
-        state.homeworkByLevel[levelId][lessonId] = normalizeHomeworkEntry(data);
-        state.homeworkMap = state.homeworkByLevel[state.activeLevel];
-        saveState();
-      }
-      updated = true;
-    } else if (
-      (m = path.match(
-        /^\/(homework|homework_l2)\/((?:l2-)?lesson-[1-6])\/(checked|source|updatedAt|lastScore|bestScore|totalQuestions)$/
-      ))
-    ) {
-      const [, hwKey, lessonId, field] = m;
-      const levelId = hwKey === "homework_l2" ? "level-2" : "level-1";
-      applyRootLessonFieldUpdate(levelId, lessonId, field, data);
+    const topKey = path.startsWith("/") ? path.slice(1) : "";
+    const topLevelByHw = topKey && !topKey.includes("/") ? findLevelByHwKey(topKey) : null;
+    const topLevelByExam = topKey && !topKey.includes("/") ? findLevelByExamKey(topKey) : null;
+
+    if (topLevelByHw) {
+      applyRemoteLessonsForLevel(topLevelByHw.id, data);
       saveState();
       updated = true;
-    } else if (
-      (m = path.match(/^\/(exam|exam_l2)\/(lastScore|bestScore|totalQuestions|passed|updatedAt)$/))
-    ) {
-      const [, examKey, field] = m;
-      const levelId = examKey === "exam_l2" ? "level-2" : "level-1";
-      const prevExam = state.examResultByLevel[levelId] || createEmptyExamResult();
-      applyRemoteExamForLevel(levelId, { ...prevExam, [field]: data });
+    } else if (topLevelByExam) {
+      applyRemoteExamForLevel(topLevelByExam.id, data);
       saveState();
       updated = true;
-    } else if ((m = path.match(/^\/cards\/([a-z0-9-]+)$/))) {
-      const [, cardId] = m;
-      if (ALL_CARD_ID_SET.has(cardId)) {
-        applySingleCardStatus(cardId, data);
-        saveState();
-        updated = true;
+    } else {
+      let m;
+      if ((m = path.match(/^\/exam_history\/([A-Za-z0-9_-]+)$/))) {
+        const [, recordId] = m;
+        if (!state.pendingExamHistoryOps.has(recordId)) {
+          if (data && typeof data === "object") {
+            const norm = normalizeExamHistoryRecord(data, recordId);
+            if (norm) {
+              state.examHistory[recordId] = norm;
+              recomputeExamSummaryForLevel(norm.levelId, null, state.examHistory, state.examResultByLevel);
+              saveState();
+              updated = true;
+            }
+          }
+        } else {
+          updated = true;
+        }
+      } else if ((m = path.match(/^\/exam_history\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_]+)$/))) {
+        const [, recordId, field] = m;
+        if (!state.pendingExamHistoryOps.has(recordId) && state.examHistory[recordId]) {
+          const nextRec = normalizeExamHistoryRecord(
+            { ...state.examHistory[recordId], [field]: data },
+            recordId
+          );
+          if (nextRec) {
+            state.examHistory[recordId] = nextRec;
+            recomputeExamSummaryForLevel(nextRec.levelId, null, state.examHistory, state.examResultByLevel);
+            saveState();
+            updated = true;
+          }
+        }
+      } else if ((m = path.match(/^\/([^/]+)\/([^/]+)$/))) {
+        const [, seg1, seg2] = m;
+        const levelByHw = findLevelByHwKey(seg1);
+        const levelByExam = findLevelByExamKey(seg1);
+        if (levelByHw && levelByHw.lessons.some((l) => l.id === seg2)) {
+          if (!state.pendingLessonOps.has(seg2)) {
+            state.homeworkByLevel[levelByHw.id][seg2] = normalizeHomeworkEntry(data);
+            state.homeworkMap = state.homeworkByLevel[state.activeLevel];
+            saveState();
+          }
+          updated = true;
+        } else if (
+          levelByExam &&
+          /^(lastScore|bestScore|totalQuestions|passed|updatedAt)$/.test(seg2)
+        ) {
+          const prevExam = state.examResultByLevel[levelByExam.id] || createEmptyExamResult();
+          applyRemoteExamForLevel(levelByExam.id, { ...prevExam, [seg2]: data });
+          saveState();
+          updated = true;
+        } else if (seg1 === "cards" && ALL_CARD_ID_SET.has(seg2)) {
+          applySingleCardStatus(seg2, data);
+          saveState();
+          updated = true;
+        }
+      } else if (
+        (m = path.match(
+          /^\/([^/]+)\/([^/]+)\/(checked|source|updatedAt|lastScore|bestScore|totalQuestions)$/
+        ))
+      ) {
+        const [, hwKey, lessonId, field] = m;
+        const levelByHw = findLevelByHwKey(hwKey);
+        if (levelByHw && levelByHw.lessons.some((l) => l.id === lessonId)) {
+          applyRootLessonFieldUpdate(levelByHw.id, lessonId, field, data);
+          saveState();
+          updated = true;
+        }
       }
     }
   }
@@ -1390,39 +1845,43 @@ function handleFirebaseRootStreamPatch(rawData) {
   let updated = false;
 
   if (path === "/") {
-    if (Object.prototype.hasOwnProperty.call(data, "homework")) {
-      applyRemoteLessonsForLevel("level-1", data.homework);
-      updated = true;
-    }
-    if (Object.prototype.hasOwnProperty.call(data, "homework_l2")) {
-      applyRemoteLessonsForLevel("level-2", data.homework_l2);
-      updated = true;
-    }
-    if (Object.prototype.hasOwnProperty.call(data, "exam")) {
-      applyRemoteExamForLevel("level-1", data.exam);
-      updated = true;
-    }
-    if (Object.prototype.hasOwnProperty.call(data, "exam_l2")) {
-      applyRemoteExamForLevel("level-2", data.exam_l2);
-      updated = true;
-    }
-    if (Object.prototype.hasOwnProperty.call(data, "cards")) {
-      applyRemoteCards(data.cards);
-      updated = true;
-    }
-  } else if (path === "/homework" || path === "/homework_l2") {
-    const levelId = path === "/homework_l2" ? "level-2" : "level-1";
-    const levelConfig = getLevelConfig(levelId);
-    Object.keys(data).forEach((lessonId) => {
-      if (
-        levelConfig.lessons.some((l) => l.id === lessonId) &&
-        !state.pendingLessonOps.has(lessonId)
-      ) {
-        state.homeworkByLevel[levelId][lessonId] = normalizeHomeworkEntry(data[lessonId]);
+    let touchedMissingHistory = [];
+    Object.keys(data).forEach((key) => {
+      const lvlByHw = findLevelByHwKey(key);
+      if (lvlByHw) {
+        applyRemoteLessonsForLevel(lvlByHw.id, data[key]);
+        updated = true;
+        return;
+      }
+      const lvlByExam = findLevelByExamKey(key);
+      if (lvlByExam) {
+        applyRemoteExamForLevel(lvlByExam.id, data[key]);
+        updated = true;
+        return;
+      }
+      if (key === "exam_history") {
+        touchedMissingHistory = applyRemoteExamHistory(data.exam_history);
+        updated = true;
+        return;
+      }
+      if (key === "cards") {
+        applyRemoteCards(data.cards);
         updated = true;
       }
     });
-    state.homeworkMap = state.homeworkByLevel[state.activeLevel];
+    if (state.syncUrl && touchedMissingHistory.length > 0) {
+      syncMissingExamHistoryToRemote(state.syncUrl, touchedMissingHistory);
+    }
+  } else if (path === "/exam_history") {
+    Object.entries(data).forEach(([recordId, recData]) => {
+      if (state.pendingExamHistoryOps.has(recordId)) return;
+      const norm = normalizeExamHistoryRecord(recData, recordId);
+      if (norm) {
+        state.examHistory[recordId] = norm;
+        recomputeExamSummaryForLevel(norm.levelId, null, state.examHistory, state.examResultByLevel);
+        updated = true;
+      }
+    });
   } else if (path === "/cards") {
     Object.entries(data).forEach(([cardId, status]) => {
       if (ALL_CARD_ID_SET.has(cardId)) {
@@ -1430,22 +1889,54 @@ function handleFirebaseRootStreamPatch(rawData) {
         updated = true;
       }
     });
-  } else if (path === "/exam" || path === "/exam_l2") {
-    const levelId = path === "/exam_l2" ? "level-2" : "level-1";
-    const prev = state.examResultByLevel[levelId] || createEmptyExamResult();
-    applyRemoteExamForLevel(levelId, { ...prev, ...data });
-    updated = true;
   } else {
-    const m = path.match(/^\/(homework|homework_l2)\/((?:l2-)?lesson-[1-6])$/);
-    if (m) {
-      const [, hwKey, lessonId] = m;
-      const levelId = hwKey === "homework_l2" ? "level-2" : "level-1";
-      if (!state.pendingLessonOps.has(lessonId)) {
-        const prev = state.homeworkByLevel[levelId][lessonId] || createEmptyHomeworkEntry();
-        state.homeworkByLevel[levelId][lessonId] = normalizeHomeworkEntry({ ...prev, ...data });
-        state.homeworkMap = state.homeworkByLevel[state.activeLevel];
-      }
+    const topKey = path.startsWith("/") ? path.slice(1) : "";
+    const topLevelByHw = topKey && !topKey.includes("/") ? findLevelByHwKey(topKey) : null;
+    const topLevelByExam = topKey && !topKey.includes("/") ? findLevelByExamKey(topKey) : null;
+
+    if (topLevelByHw) {
+      Object.keys(data).forEach((lessonId) => {
+        if (
+          topLevelByHw.lessons.some((l) => l.id === lessonId) &&
+          !state.pendingLessonOps.has(lessonId)
+        ) {
+          state.homeworkByLevel[topLevelByHw.id][lessonId] = normalizeHomeworkEntry(data[lessonId]);
+          updated = true;
+        }
+      });
+      state.homeworkMap = state.homeworkByLevel[state.activeLevel];
+    } else if (topLevelByExam) {
+      const prev = state.examResultByLevel[topLevelByExam.id] || createEmptyExamResult();
+      applyRemoteExamForLevel(topLevelByExam.id, { ...prev, ...data });
       updated = true;
+    } else {
+      let m;
+      if ((m = path.match(/^\/exam_history\/([A-Za-z0-9_-]+)$/))) {
+        const [, recordId] = m;
+        if (!state.pendingExamHistoryOps.has(recordId)) {
+          const prev = state.examHistory[recordId] || {};
+          const nextRec = normalizeExamHistoryRecord({ ...prev, ...data }, recordId);
+          if (nextRec) {
+            state.examHistory[recordId] = nextRec;
+            recomputeExamSummaryForLevel(nextRec.levelId, null, state.examHistory, state.examResultByLevel);
+            updated = true;
+          }
+        }
+      } else if ((m = path.match(/^\/([^/]+)\/([^/]+)$/))) {
+        const [, hwKey, lessonId] = m;
+        const levelByHw = findLevelByHwKey(hwKey);
+        if (levelByHw && levelByHw.lessons.some((l) => l.id === lessonId)) {
+          if (!state.pendingLessonOps.has(lessonId)) {
+            const prev = state.homeworkByLevel[levelByHw.id][lessonId] || createEmptyHomeworkEntry();
+            state.homeworkByLevel[levelByHw.id][lessonId] = normalizeHomeworkEntry({
+              ...prev,
+              ...data
+            });
+            state.homeworkMap = state.homeworkByLevel[state.activeLevel];
+          }
+          updated = true;
+        }
+      }
     }
   }
 
@@ -1662,10 +2153,11 @@ async function pullHomeworkFromRemote({ silent = false } = {}) {
       state.syncRootFallback = true;
       state.syncNeedsRulesUpdate = true;
       try {
-        const [lessonsData, remoteExam, remoteCards] = await Promise.all([
+        const [lessonsData, remoteExam, remoteCards, remoteHistory] = await Promise.all([
           fetchRemoteState(state.syncUrl, state.activeLevel),
           fetchRemoteExam(state.syncUrl, state.activeLevel),
-          fetchRemoteCards(state.syncUrl)
+          fetchRemoteCards(state.syncUrl),
+          fetchRemoteExamHistory(state.syncUrl)
         ]);
         if (state.syncWriteSeq !== pullStartSeq) return;
         applyRemoteLessonsForLevel(state.activeLevel, lessonsData);
@@ -1674,6 +2166,9 @@ async function pullHomeworkFromRemote({ silent = false } = {}) {
         }
         if (remoteCards !== null) {
           applyRemoteCards(remoteCards);
+        }
+        if (remoteHistory !== null) {
+          applyRemoteExamHistory(remoteHistory);
         }
         saveState();
         state.syncStatus = "synced";
@@ -2084,10 +2579,12 @@ function renderModeTabs() {
     { key: "imagery", tab: els.tabImagery, panel: els.panelImagery },
     { key: "sentences", tab: els.tabSentences, panel: els.panelSentences },
     { key: "list", tab: els.tabList, panel: els.panelList },
-    { key: "quiz", tab: els.tabQuiz, panel: els.panelQuiz }
+    { key: "quiz", tab: els.tabQuiz, panel: els.panelQuiz },
+    { key: "exam-history", tab: els.tabExamHistory, panel: els.panelExamHistory }
   ];
 
   tabs.forEach(({ key, tab, panel }) => {
+    if (!tab || !panel) return;
     const active = state.activeMode === key;
     tab.classList.toggle("is-active", active);
     tab.setAttribute("aria-selected", String(active));
@@ -2582,14 +3079,16 @@ function renderExamBanner() {
 
   if (els.examScorePill) {
     const res = state.examResult;
+    const attempts = getSortedExamHistoryList(activeLevel.id).length;
     if (res && res.lastScore !== null) {
       const total = res.totalQuestions > 0 ? res.totalQuestions : EXAM_TOTAL_QUESTIONS;
+      const attemptPrefix = attempts > 0 ? `총 ${attempts}회 · ` : "";
       const bestText =
         res.bestScore !== null && res.bestScore > res.lastScore
           ? ` (최고 ${res.bestScore}점)`
           : "";
       els.examScorePill.hidden = false;
-      els.examScorePill.textContent = `최근 시험 ${res.lastScore} / ${total}${bestText}`;
+      els.examScorePill.textContent = `${attemptPrefix}최근 시험 ${res.lastScore} / ${total}${bestText}`;
     } else {
       els.examScorePill.hidden = true;
       els.examScorePill.textContent = "";
@@ -2598,7 +3097,8 @@ function renderExamBanner() {
 }
 
 function buildComprehensiveExam() {
-  const activeLessons = getActiveLessons();
+  const activeLevel = getActiveLevelConfig();
+  const activeLessons = activeLevel.lessons;
   const allByType = {
     expression: activeLessons.flatMap((l) => l.items.filter((i) => i.type === "expression")),
     word: activeLessons.flatMap((l) => l.items.filter((i) => i.type === "word"))
@@ -2641,10 +3141,12 @@ function buildComprehensiveExam() {
   });
 
   return {
+    levelId: activeLevel.id,
     questions,
     index: 0,
     score: 0,
     selectedOptionId: null,
+    wrongItems: [],
     finished: false,
     resultRecorded: false
   };
@@ -2739,7 +3241,7 @@ function renderExamModal(errorMessage = "") {
 
     if (!exam.resultRecorded) {
       exam.resultRecorded = true;
-      saveExamResult(exam.score, exam.questions.length);
+      saveExamResult(exam.score, exam.questions.length, exam.wrongItems, exam.levelId);
     }
 
     const passed = exam.score >= EXAM_PASS_SCORE;
@@ -2760,6 +3262,22 @@ function renderExamModal(errorMessage = "") {
       ? "1단원부터 6단원까지 핵심 표현과 단어를 모두 훌륭하게 마스터했어요!"
       : `조금만 더 연습해 봐요! ${EXAM_PASS_SCORE}문제 이상 맞히면 종합 시험을 통과해요.`;
 
+    const savedNote = document.createElement("p");
+    savedNote.className = "exam-result-saved-note";
+    savedNote.textContent = "시험 기록 탭에 자동 저장되었어요! 부모님과 함께 결과를 확인할 수 있어요.";
+
+    const actions = document.createElement("div");
+    actions.className = "exam-result-actions";
+
+    const historyBtn = document.createElement("button");
+    historyBtn.type = "button";
+    historyBtn.className = "exam-result-history-btn";
+    historyBtn.textContent = "시험 기록 보기";
+    historyBtn.addEventListener("click", () => {
+      closeExamModal();
+      switchMode("exam-history");
+    });
+
     const retryBtn = document.createElement("button");
     retryBtn.type = "button";
     retryBtn.className = "quiz-restart-btn";
@@ -2769,7 +3287,8 @@ function renderExamModal(errorMessage = "") {
       renderExamModal();
     });
 
-    result.append(title, desc, retryBtn);
+    actions.append(historyBtn, retryBtn);
+    result.append(title, desc, savedNote, actions);
     els.examModalBody.append(result);
     return;
   }
@@ -2899,10 +3418,16 @@ function renderExamModal(errorMessage = "") {
       exam.selectedOptionId = opt.id;
       if (opt.id === q.target.id) {
         exam.score += 1;
+      } else {
+        exam.wrongItems.push({
+          lessonNumber: q.lessonNumber,
+          en: q.target.en,
+          ko: q.target.ko
+        });
       }
       if (exam.index === exam.questions.length - 1 && !exam.resultRecorded) {
         exam.resultRecorded = true;
-        saveExamResult(exam.score, exam.questions.length);
+        saveExamResult(exam.score, exam.questions.length, exam.wrongItems, exam.levelId);
       }
       speakSingle(q.target.en, "exam-prompt");
       renderExamModal();
@@ -2940,6 +3465,461 @@ function renderExamModal(errorMessage = "") {
     feedback.append(msg, nextBtn);
     els.examModalBody.append(feedback);
   }
+}
+
+function renderExamHistoryTabBadge() {
+  if (!els.examHistoryTabBadge) return;
+  const totalCount = Object.keys(state.examHistory || {}).length;
+  if (totalCount > 0) {
+    els.examHistoryTabBadge.hidden = false;
+    els.examHistoryTabBadge.textContent = String(totalCount);
+  } else {
+    els.examHistoryTabBadge.hidden = true;
+    els.examHistoryTabBadge.textContent = "";
+  }
+}
+
+function getAllTrackedLevelConfigs() {
+  const knownIds = new Set(LEVELS.map((l) => l.id));
+  const list = LEVELS.map((lvl) => ({
+    ...lvl,
+    isActiveInApp: true
+  }));
+
+  const archivedIds = new Set();
+  Object.values(state.examHistory || {}).forEach((rec) => {
+    if (rec?.levelId && !knownIds.has(rec.levelId) && !archivedIds.has(rec.levelId)) {
+      archivedIds.add(rec.levelId);
+      list.push({
+        id: rec.levelId,
+        grade: rec.grade || "이전 과정",
+        shortLabel: rec.levelLabel || rec.levelId,
+        label: rec.levelLabel || rec.levelId,
+        badge: rec.grade || "이전 과정",
+        lessons: [],
+        isActiveInApp: false
+      });
+    }
+  });
+
+  return list;
+}
+
+function renderExamHistoryPanel() {
+  if (!els.examHistoryBox) return;
+  els.examHistoryBox.innerHTML = "";
+
+  const allRecords = getSortedExamHistoryList("all");
+  const attemptMap = getExamAttemptIndexMap();
+  const totalAttempts = allRecords.length;
+  const passedCount = allRecords.filter((r) => r.passed).length;
+  const parentCheckedCount = allRecords.filter((r) => r.parentChecked).length;
+
+  // 1. Hero + overall KPI chips
+  const hero = document.createElement("div");
+  hero.className = "exam-history-hero";
+
+  const heroInfo = document.createElement("div");
+  heroInfo.className = "exam-history-hero-info";
+
+  const heroTitle = document.createElement("h3");
+  heroTitle.className = "exam-history-hero-title";
+  heroTitle.textContent = "학년·레벨별 종합 시험 기록장";
+
+  const heroDesc = document.createElement("p");
+  heroDesc.className = "exam-history-hero-desc";
+  heroDesc.textContent =
+    "비밀번호 없이 아이와 부모님 모두 언제든 시험 결과를 확인하고, 틀린 문제를 복습하며 부모님 확인 체크를 남길 수 있어요.";
+
+  heroInfo.append(heroTitle, heroDesc);
+
+  const statsRow = document.createElement("div");
+  statsRow.className = "exam-history-stats";
+
+  const statDefs = [
+    { label: "총 응시", value: `${totalAttempts}회`, extraClass: "" },
+    { label: "통과", value: `${passedCount}회`, extraClass: "is-pass" },
+    { label: "부모님 확인", value: `${parentCheckedCount}회`, extraClass: "is-parent" }
+  ];
+  statDefs.forEach(({ label, value, extraClass }) => {
+    const chip = document.createElement("div");
+    chip.className = `exam-stat-chip${extraClass ? ` ${extraClass}` : ""}`;
+    const lbl = document.createElement("span");
+    lbl.className = "exam-stat-label";
+    lbl.textContent = label;
+    const val = document.createElement("strong");
+    val.className = "exam-stat-value";
+    val.textContent = value;
+    chip.append(lbl, val);
+    statsRow.append(chip);
+  });
+
+  hero.append(heroInfo, statsRow);
+  els.examHistoryBox.append(hero);
+
+  // 2. Per-level / grade overview cards
+  const trackedLevels = getAllTrackedLevelConfigs();
+  const overviewWrap = document.createElement("div");
+
+  const overviewHeading = document.createElement("h4");
+  overviewHeading.className = "exam-section-heading";
+  overviewHeading.textContent = "과정별 학습·시험 현황";
+  overviewWrap.append(overviewHeading);
+
+  const overviewGrid = document.createElement("div");
+  overviewGrid.className = "exam-level-overview-grid";
+
+  trackedLevels.forEach((lvl) => {
+    const lvlRecords = allRecords.filter((r) => r.levelId === lvl.id);
+    const summary = state.examResultByLevel[lvl.id] || createEmptyExamResult();
+    const hasSummary = summary.lastScore !== null;
+    const hasPassed = lvlRecords.some((r) => r.passed) || Boolean(summary.passed);
+    const attemptCount = lvlRecords.length;
+
+    const card = document.createElement("div");
+    card.className = "exam-level-card";
+    if (lvl.id === state.activeLevel) {
+      card.classList.add("is-current-level");
+    }
+
+    const topRow = document.createElement("div");
+    topRow.className = "exam-level-card-top";
+
+    const gradeTag = document.createElement("span");
+    gradeTag.className = "exam-grade-tag";
+    gradeTag.textContent = lvl.grade || lvl.badge || "과정";
+
+    const passBadge = document.createElement("span");
+    passBadge.className = "exam-level-pass-badge";
+    if (hasPassed) {
+      passBadge.classList.add("is-passed");
+      passBadge.textContent = "종합 시험 통과 ✓";
+    } else if (attemptCount > 0 || hasSummary) {
+      passBadge.classList.add("is-attempted");
+      passBadge.textContent = attemptCount > 0 ? `응시 ${attemptCount}회` : "응시 기록 있음";
+    } else {
+      passBadge.textContent = "미응시";
+    }
+
+    topRow.append(gradeTag, passBadge);
+
+    const cardTitle = document.createElement("h5");
+    cardTitle.className = "exam-level-card-title";
+    cardTitle.textContent = lvl.label;
+
+    const progressLine = document.createElement("p");
+    progressLine.className = "exam-level-progress";
+    let hwDone = 0;
+    const hwTotal = lvl.lessons.length;
+    if (lvl.isActiveInApp && hwTotal > 0) {
+      const hwMap = state.homeworkByLevel[lvl.id] || {};
+      hwDone = lvl.lessons.filter((l) => Boolean(hwMap[l.id]?.checked)).length;
+      progressLine.textContent = `숙제 완료: ${hwDone} / ${hwTotal} 단원`;
+    } else {
+      progressLine.textContent = "보관된 과정 기록";
+    }
+
+    const summaryLine = document.createElement("p");
+    summaryLine.className = "exam-level-summary-line";
+    if (attemptCount > 0) {
+      const best = Math.max(...lvlRecords.map((r) => r.score));
+      const latest = lvlRecords[0];
+      summaryLine.textContent = `응시 ${attemptCount}회 · 최고 ${best} / ${latest.totalQuestions}점 · 최근 ${latest.score}점`;
+    } else if (hasSummary) {
+      const totalQ = summary.totalQuestions > 0 ? summary.totalQuestions : EXAM_TOTAL_QUESTIONS;
+      summaryLine.textContent = `최고 ${summary.bestScore ?? summary.lastScore} / ${totalQ}점 · 최근 ${summary.lastScore}점`;
+    } else {
+      summaryLine.textContent = "아직 시험 기록이 없어요";
+    }
+
+    card.append(topRow, cardTitle, progressLine, summaryLine);
+
+    if (lvl.isActiveInApp) {
+      const ctaBtn = document.createElement("button");
+      ctaBtn.type = "button";
+      ctaBtn.className = "exam-level-cta-btn";
+      const allHwDone = hwTotal > 0 && hwDone === hwTotal;
+      ctaBtn.textContent = allHwDone ? "종합 시험 응시" : "이 과정 학습하기";
+      ctaBtn.addEventListener("click", () => {
+        if (state.activeLevel !== lvl.id) {
+          setActiveLevel(lvl.id);
+        }
+        if (allHwDone) {
+          openExamModal();
+        } else {
+          switchMode("quiz");
+        }
+      });
+      card.append(ctaBtn);
+    }
+
+    overviewGrid.append(card);
+  });
+
+  overviewWrap.append(overviewGrid);
+  els.examHistoryBox.append(overviewWrap);
+
+  // 3. Level/Grade Filter bar
+  const filterValid =
+    state.examHistoryFilter === "all" ||
+    trackedLevels.some((lvl) => lvl.id === state.examHistoryFilter);
+  if (!filterValid) {
+    state.examHistoryFilter = "all";
+  }
+
+  const filterBar = document.createElement("div");
+  filterBar.className = "exam-history-filter-bar";
+  filterBar.setAttribute("role", "group");
+  filterBar.setAttribute("aria-label", "시험 기록 과정 필터");
+
+  const filterOptions = [
+    { id: "all", label: `전체 (${allRecords.length})` },
+    ...trackedLevels.map((lvl) => {
+      const count = allRecords.filter((r) => r.levelId === lvl.id).length;
+      return { id: lvl.id, label: `${getLevelLabelWithGrade(lvl)} (${count})` };
+    })
+  ];
+
+  filterOptions.forEach((opt) => {
+    const pill = document.createElement("button");
+    pill.type = "button";
+    pill.className = "exam-filter-pill";
+    if (state.examHistoryFilter === opt.id) {
+      pill.classList.add("is-active");
+    }
+    pill.textContent = opt.label;
+    pill.addEventListener("click", () => {
+      state.examHistoryFilter = opt.id;
+      renderExamHistoryPanel();
+    });
+    filterBar.append(pill);
+  });
+
+  els.examHistoryBox.append(filterBar);
+
+  // 4. Chronological records timeline
+  const filteredRecords = getSortedExamHistoryList(state.examHistoryFilter);
+  const legacyLevels = trackedLevels.filter((lvl) => {
+    if (state.examHistoryFilter !== "all" && lvl.id !== state.examHistoryFilter) return false;
+    const hasRecords = allRecords.some((r) => r.levelId === lvl.id);
+    const summary = state.examResultByLevel[lvl.id];
+    return !hasRecords && summary && summary.lastScore !== null;
+  });
+
+  if (filteredRecords.length === 0 && legacyLevels.length === 0) {
+    const emptyBox = document.createElement("div");
+    emptyBox.className = "exam-history-empty";
+
+    const emptyMsg = document.createElement("p");
+    emptyMsg.textContent =
+      state.examHistoryFilter === "all"
+        ? "아직 저장된 종합 시험 기록이 없어요."
+        : "선택한 과정에 저장된 종합 시험 기록이 아직 없어요.";
+
+    const emptySub = document.createElement("p");
+    emptySub.className = "exam-history-empty-sub";
+    emptySub.textContent =
+      "각 과정의 6단원 숙제 확인 체크(✓)를 모두 마치고 종합 시험을 보면 이 곳에 회차별로 차곡차곡 저장됩니다.";
+
+    emptyBox.append(emptyMsg, emptySub);
+    els.examHistoryBox.append(emptyBox);
+    return;
+  }
+
+  const listWrap = document.createElement("div");
+  listWrap.className = "exam-history-list";
+
+  filteredRecords.forEach((rec) => {
+    const card = document.createElement("article");
+    card.className = `exam-record-card ${rec.passed ? "is-passed" : "is-retry"}`;
+
+    const header = document.createElement("div");
+    header.className = "exam-record-header";
+
+    const badges = document.createElement("div");
+    badges.className = "exam-record-badges";
+
+    const attemptBadge = document.createElement("span");
+    attemptBadge.className = "exam-attempt-badge";
+    attemptBadge.textContent = `${attemptMap.get(rec.id) || 1}회차`;
+
+    const gradeBadge = document.createElement("span");
+    gradeBadge.className = "exam-record-grade-badge";
+    gradeBadge.textContent = `${rec.grade} · ${rec.levelLabel}`;
+
+    badges.append(attemptBadge, gradeBadge);
+
+    const dateEl = document.createElement("span");
+    dateEl.className = "exam-record-date";
+    dateEl.textContent = rec.takenAt || "기록 시간 미상";
+
+    header.append(badges, dateEl);
+
+    const mainRow = document.createElement("div");
+    mainRow.className = "exam-record-main";
+
+    const scoreGroup = document.createElement("div");
+    scoreGroup.className = "exam-record-score-group";
+
+    const scoreEl = document.createElement("strong");
+    scoreEl.className = "exam-record-score";
+    scoreEl.textContent = `${rec.score} / ${rec.totalQuestions}점`;
+
+    const pct = Math.round((rec.score / Math.max(1, rec.totalQuestions)) * 100);
+    const pctEl = document.createElement("span");
+    pctEl.className = "exam-record-pct";
+    pctEl.textContent = `(${pct}%)`;
+
+    const statusBadge = document.createElement("span");
+    statusBadge.className = `exam-record-status ${rec.passed ? "is-passed" : "is-retry"}`;
+    statusBadge.textContent = rec.passed ? "통과 ✓" : `재도전 필요 (기준 ${rec.passScore}점)`;
+
+    scoreGroup.append(scoreEl, pctEl, statusBadge);
+
+    const checkWrap = document.createElement("div");
+    checkWrap.className = "exam-parent-check-wrap";
+
+    const checkBtn = document.createElement("button");
+    checkBtn.type = "button";
+    checkBtn.className = "exam-parent-check-btn";
+    if (rec.parentChecked) {
+      checkBtn.classList.add("is-checked");
+    }
+    checkBtn.setAttribute("role", "checkbox");
+    checkBtn.setAttribute("aria-checked", String(rec.parentChecked));
+    checkBtn.innerHTML =
+      '<span class="hw-checkbox-box" aria-hidden="true"><svg class="hw-check-icon" viewBox="0 0 16 16"><path d="M3.2 8.4L6.4 11.6L12.8 4.8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>';
+
+    const checkText = document.createElement("span");
+    checkText.textContent = rec.parentChecked ? "부모님 확인 완료" : "부모님 확인 체크";
+    checkBtn.append(checkText);
+
+    checkBtn.addEventListener("click", () => {
+      toggleExamRecordParentCheck(rec.id);
+    });
+
+    const checkMeta = document.createElement("span");
+    checkMeta.className = "exam-parent-check-meta";
+    checkMeta.textContent =
+      rec.parentChecked && rec.parentCheckedAt
+        ? `확인: ${rec.parentCheckedAt}`
+        : "부모님 확인 후 눌러 체크하세요";
+
+    checkWrap.append(checkBtn, checkMeta);
+    mainRow.append(scoreGroup, checkWrap);
+
+    card.append(header, mainRow);
+
+    if (rec.wrongItems && rec.wrongItems.length > 0) {
+      const details = document.createElement("details");
+      details.className = "exam-wrong-details";
+
+      const summaryEl = document.createElement("summary");
+      summaryEl.textContent = `틀린 문제 (${rec.wrongItems.length}개 · 눌러서 복습)`;
+      details.append(summaryEl);
+
+      const wrongList = document.createElement("ul");
+      wrongList.className = "exam-wrong-list";
+
+      rec.wrongItems.forEach((w, idx) => {
+        const li = document.createElement("li");
+        li.className = "exam-wrong-item";
+
+        const textWrap = document.createElement("div");
+        textWrap.className = "exam-wrong-text";
+
+        if (w.lessonNumber > 0) {
+          const lessonPill = document.createElement("span");
+          lessonPill.className = "exam-wrong-lesson";
+          lessonPill.textContent = `Lesson ${w.lessonNumber}`;
+          textWrap.append(lessonPill);
+        }
+
+        const enSpan = document.createElement("span");
+        enSpan.className = "exam-wrong-en";
+        enSpan.textContent = w.en;
+
+        const koSpan = document.createElement("span");
+        koSpan.className = "exam-wrong-ko";
+        koSpan.textContent = w.ko;
+
+        textWrap.append(enSpan, koSpan);
+
+        const speakBtn = document.createElement("button");
+        speakBtn.type = "button";
+        speakBtn.className = "exam-wrong-speak-btn";
+        speakBtn.dataset.speakId = `hist-${rec.id}-${idx}`;
+        speakBtn.textContent = "🔊 발음";
+        speakBtn.addEventListener("click", () => {
+          speakSingle(w.en, `hist-${rec.id}-${idx}`);
+        });
+
+        li.append(textWrap, speakBtn);
+        wrongList.append(li);
+      });
+
+      details.append(wrongList);
+      card.append(details);
+    } else if (rec.score >= rec.totalQuestions) {
+      const perfect = document.createElement("p");
+      perfect.className = "exam-record-perfect";
+      perfect.textContent = "모든 문제를 맞혔어요! (100점)";
+      card.append(perfect);
+    }
+
+    listWrap.append(card);
+  });
+
+  // Legacy pre-history summary fallback cards (if user tested before history was introduced)
+  legacyLevels.forEach((lvl) => {
+    const res = state.examResultByLevel[lvl.id];
+    const total = res.totalQuestions > 0 ? res.totalQuestions : EXAM_TOTAL_QUESTIONS;
+    const card = document.createElement("article");
+    card.className = `exam-record-card ${res.passed ? "is-passed" : "is-retry"}`;
+
+    const header = document.createElement("div");
+    header.className = "exam-record-header";
+
+    const badges = document.createElement("div");
+    badges.className = "exam-record-badges";
+
+    const legacyBadge = document.createElement("span");
+    legacyBadge.className = "exam-attempt-badge";
+    legacyBadge.textContent = "이전 요약 기록";
+
+    const gradeBadge = document.createElement("span");
+    gradeBadge.className = "exam-record-grade-badge";
+    gradeBadge.textContent = getLevelLabelWithGrade(lvl);
+
+    badges.append(legacyBadge, gradeBadge);
+
+    const dateEl = document.createElement("span");
+    dateEl.className = "exam-record-date";
+    dateEl.textContent = res.updatedAt || "이전 응시";
+
+    header.append(badges, dateEl);
+
+    const mainRow = document.createElement("div");
+    mainRow.className = "exam-record-main";
+
+    const scoreGroup = document.createElement("div");
+    scoreGroup.className = "exam-record-score-group";
+
+    const scoreEl = document.createElement("strong");
+    scoreEl.className = "exam-record-score";
+    scoreEl.textContent = `최근 ${res.lastScore} / ${total}점 (최고 ${res.bestScore ?? res.lastScore}점)`;
+
+    const statusBadge = document.createElement("span");
+    statusBadge.className = `exam-record-status ${res.passed ? "is-passed" : "is-retry"}`;
+    statusBadge.textContent = res.passed ? "통과 ✓" : "재도전 필요";
+
+    scoreGroup.append(scoreEl, statusBadge);
+    mainRow.append(scoreGroup);
+    card.append(header, mainRow);
+    listWrap.append(card);
+  });
+
+  els.examHistoryBox.append(listWrap);
 }
 
 function clearImageryTimer() {
@@ -3587,6 +4567,7 @@ function renderAll() {
   renderUnitBanner();
   renderQuizHomeworkBar();
   renderModeTabs();
+  renderExamHistoryTabBadge();
   renderFlashcards();
   renderListPanel();
   if (state.activeMode === "imagery") {
@@ -3595,6 +4576,8 @@ function renderAll() {
     renderSentencesPanel();
   } else if (state.activeMode === "quiz") {
     renderQuizPanel();
+  } else if (state.activeMode === "exam-history") {
+    renderExamHistoryPanel();
   }
 }
 
@@ -3654,33 +4637,49 @@ function startSyncPolling() {
   state.pollTimerId = window.setInterval(() => {
     if (!state.syncUrl) return;
     if (document.visibilityState !== "visible") return;
-    if (state.pendingLessonOps.size > 0 || state.pendingCardOps.size > 0) return;
+    if (
+      state.pendingLessonOps.size > 0 ||
+      state.pendingCardOps.size > 0 ||
+      state.pendingExamHistoryOps.size > 0
+    ) {
+      return;
+    }
 
     const staleStream =
       !state.streamConnected ||
       (state.lastStreamEventAt > 0 && Date.now() - state.lastStreamEventAt > 35000);
 
     if (staleStream) {
-      pullHomeworkFromRemote({ silent: true });
-      connectRealtimeStream();
+      pullHomeworkFromRemote({ silent: true }).finally(() => {
+        if (state.syncUrl && !state.streamConnected) {
+          connectRealtimeStream();
+        }
+      });
     }
   }, 10000);
 }
 
 function triggerVisibilityPull({ forceReconnect = false } = {}) {
   if (!state.syncUrl) return;
-  if (state.pendingLessonOps.size > 0 || state.pendingCardOps.size > 0) return;
+  if (
+    state.pendingLessonOps.size > 0 ||
+    state.pendingCardOps.size > 0 ||
+    state.pendingExamHistoryOps.size > 0
+  ) {
+    return;
+  }
   const now = Date.now();
   if (!forceReconnect && now - state.lastVisibilityPullAt < 2500) return;
   state.lastVisibilityPullAt = now;
-  pullHomeworkFromRemote({ silent: true });
   const staleStream =
     forceReconnect ||
     !state.streamConnected ||
     (state.lastStreamEventAt > 0 && now - state.lastStreamEventAt > 20000);
-  if (staleStream) {
-    connectRealtimeStream();
-  }
+  pullHomeworkFromRemote({ silent: true }).finally(() => {
+    if (state.syncUrl && staleStream) {
+      connectRealtimeStream();
+    }
+  });
 }
 
 // Actions
@@ -3718,6 +4717,8 @@ function switchMode(mode) {
     renderListPanel();
   } else if (mode === "quiz") {
     renderQuizPanel();
+  } else if (mode === "exam-history") {
+    renderExamHistoryPanel();
   }
 }
 
@@ -3838,20 +4839,24 @@ if (els.btnSaveSyncUrl) {
     try {
       const rootData = await fetchRemoteRootState(validUrl);
       const nextRoot = {
-        homework: rootData.homework && typeof rootData.homework === "object" ? { ...rootData.homework } : {},
-        homework_l2:
-          rootData.homework_l2 && typeof rootData.homework_l2 === "object"
-            ? { ...rootData.homework_l2 }
+        exam_history:
+          rootData.exam_history && typeof rootData.exam_history === "object"
+            ? { ...rootData.exam_history }
             : {},
-        exam: rootData.exam && typeof rootData.exam === "object" ? { ...rootData.exam } : null,
-        exam_l2:
-          rootData.exam_l2 && typeof rootData.exam_l2 === "object" ? { ...rootData.exam_l2 } : null,
         cards: rootData.cards && typeof rootData.cards === "object" ? { ...rootData.cards } : {}
       };
+      LEVELS.forEach((level) => {
+        const hwKey = getLevelHwKey(level);
+        const examKey = getLevelExamKey(level);
+        nextRoot[hwKey] =
+          rootData[hwKey] && typeof rootData[hwKey] === "object" ? { ...rootData[hwKey] } : {};
+        nextRoot[examKey] =
+          rootData[examKey] && typeof rootData[examKey] === "object" ? { ...rootData[examKey] } : null;
+      });
 
       const lessonsToMerge = [];
       LEVELS.forEach((level) => {
-        const hwKey = level.id === "level-2" ? "homework_l2" : "homework";
+        const hwKey = getLevelHwKey(level);
         const localMap = state.homeworkByLevel[level.id] || {};
         const remoteMap = nextRoot[hwKey];
         level.lessons.forEach((lesson) => {
@@ -3915,8 +4920,26 @@ if (els.btnSaveSyncUrl) {
         });
       }
 
+      const localHistoryEntries = Object.values(state.examHistory || {});
+      const missingLocalHistory = localHistoryEntries.filter(
+        (rec) => rec && rec.id && !Object.prototype.hasOwnProperty.call(nextRoot.exam_history, rec.id)
+      );
+      if (missingLocalHistory.length > 0) {
+        const pushedHistory = await Promise.all(
+          missingLocalHistory.map(async (rec) => {
+            const res = await putExamHistoryRecordRemote(validUrl, rec);
+            return [rec, res];
+          })
+        );
+        pushedHistory.forEach(([rec, res]) => {
+          if (res.ok) {
+            nextRoot.exam_history[rec.id] = rec;
+          }
+        });
+      }
+
       for (const level of LEVELS) {
-        const examKey = level.id === "level-2" ? "exam_l2" : "exam";
+        const examKey = getLevelExamKey(level);
         const localExam = state.examResultByLevel[level.id] || createEmptyExamResult();
         const remoteExam = normalizeExamResult(nextRoot[examKey]);
         const needsExamPush =
@@ -3974,7 +4997,7 @@ if (els.btnSaveSyncUrl) {
       renderAll();
       startSyncPolling();
       setSyncModalFeedback(
-        "연결 완료! 이제 찬하와 부모님 기기에서 Level 1·2 숙제 체크, 맞힌 개수, 종합 시험 점수, 외운 카드가 실시간으로 함께 보입니다.",
+        "연결 완료! 이제 찬하와 부모님 기기에서 숙제 체크, 퀴즈·시험 기록, 외운 카드가 실시간으로 함께 보입니다.",
         "success"
       );
     } catch (rootErr) {
@@ -4207,6 +5230,9 @@ if (els.tabSentences) {
 }
 els.tabList.addEventListener("click", () => switchMode("list"));
 els.tabQuiz.addEventListener("click", () => switchMode("quiz"));
+if (els.tabExamHistory) {
+  els.tabExamHistory.addEventListener("click", () => switchMode("exam-history"));
+}
 
 if (els.btnImageryRecall) {
   els.btnImageryRecall.addEventListener("click", () => {
@@ -4297,6 +5323,13 @@ els.toggleRepeat.addEventListener("change", () => {
   saveState();
 });
 
+if (els.btnViewExamHistory) {
+  els.btnViewExamHistory.addEventListener("click", () => {
+    switchMode("exam-history");
+    els.tabExamHistory?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+}
+
 if (els.btnOpenExam) {
   els.btnOpenExam.addEventListener("click", openExamModal);
 }
@@ -4371,8 +5404,11 @@ window.addEventListener("hashchange", () => {
   state.syncRootFallback = false;
   state.syncNeedsRulesUpdate = false;
   saveSyncUrl(fromHash);
-  pullHomeworkFromRemote({ silent: false });
-  connectRealtimeStream();
+  pullHomeworkFromRemote({ silent: false }).finally(() => {
+    if (state.syncUrl && !state.streamConnected) {
+      connectRealtimeStream();
+    }
+  });
   startSyncPolling();
   if (els.syncModalBackdrop && !els.syncModalBackdrop.hidden) {
     renderSyncModalState();
@@ -4383,8 +5419,11 @@ window.addEventListener("hashchange", () => {
 resetCardOrderForLesson(false);
 renderAll();
 if (state.syncUrl) {
-  pullHomeworkFromRemote({ silent: false });
-  connectRealtimeStream();
+  pullHomeworkFromRemote({ silent: false }).finally(() => {
+    if (state.syncUrl && !state.streamConnected) {
+      connectRealtimeStream();
+    }
+  });
   startSyncPolling();
 }
 

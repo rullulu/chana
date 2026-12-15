@@ -19,7 +19,7 @@
     href="https://fonts.googleapis.com/css2?family=Lexend:wght@500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./styles.css?v=6" />
+  <link rel="stylesheet" href="./styles.css?v=7" />
 </head>
 <body>
   <div class="app-shell">
@@ -98,6 +98,9 @@
         </p>
       </div>
       <div class="exam-banner-actions">
+        <button type="button" class="exam-history-shortcut-btn" id="btn-view-exam-history">
+          시험 기록 보기
+        </button>
         <button type="button" class="exam-start-btn" id="btn-open-exam" disabled>
           🔒 종합 시험 (잠김)
         </button>
@@ -200,6 +203,16 @@
           aria-controls="panel-quiz"
         >
           숙제 확인
+        </button>
+        <button
+          type="button"
+          class="mode-tab"
+          id="tab-exam-history"
+          role="tab"
+          aria-selected="false"
+          aria-controls="panel-exam-history"
+        >
+          시험 기록 <span class="tab-count-badge" id="exam-history-tab-badge" hidden></span>
         </button>
       </div>
 
@@ -466,6 +479,17 @@
         </div>
         <div class="quiz-box" id="quiz-box"></div>
       </section>
+
+      <!-- 6. 시험 기록 뷰 (비밀번호 없이 누구나 열람) -->
+      <section
+        id="panel-exam-history"
+        class="mode-panel"
+        role="tabpanel"
+        aria-labelledby="tab-exam-history"
+        hidden
+      >
+        <div id="exam-history-box" class="exam-history-box"></div>
+      </section>
     </main>
 
     <footer class="site-footer">
@@ -596,6 +620,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=8"></script>
+  <script type="module" src="./app.js?v=10"></script>
 </body>
 </html>
